@@ -12,7 +12,7 @@ enum ExperienceStatus {
 }
 
 enum ExperienceVisibility {
-  private('PRIVATE', 'Privada', 'Somente você pode ver os detalhes.'),
+  private('PRIVATE', 'Privada', 'Só quem você convidar pode ver os detalhes.'),
   unlisted(
     'UNLISTED',
     'Por link',

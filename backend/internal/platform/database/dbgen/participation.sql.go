@@ -878,7 +878,9 @@ FROM participation.parties p WHERE p.experience_id=$2 AND p.id>$3::uuid
  AND ($6::text='' OR EXISTS(SELECT FROM participation.guests g JOIN participation.party_moments pm ON pm.party_id=g.party_id
   LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=pm.moment_id
   WHERE g.party_id=p.id AND CASE $6 WHEN 'PENDING' THEN r.guest_id IS NULL WHEN 'RECONFIRM' THEN COALESCE(r.reconfirm,false) ELSE r.answer=$6 END))
-ORDER BY p.id LIMIT $7
+ AND ($7::text='' OR strpos(participation.plain(p.label),participation.plain($7))>0
+  OR EXISTS(SELECT FROM participation.guests s WHERE s.party_id=p.id AND strpos(participation.plain(s.name),participation.plain($7))>0))
+ORDER BY p.id LIMIT $8
 `
 
 type ListPartiesParams struct {
@@ -888,6 +890,7 @@ type ListPartiesParams struct {
 	OnlyID       pgtype.UUID
 	GroupFilter  string
 	AnswerFilter string
+	Search       string
 	PageLimit    int32
 }
 
@@ -899,6 +902,7 @@ func (q *Queries) ListParties(ctx context.Context, arg ListPartiesParams) ([][]b
 		arg.OnlyID,
 		arg.GroupFilter,
 		arg.AnswerFilter,
+		arg.Search,
 		arg.PageLimit,
 	)
 	if err != nil {

@@ -13,12 +13,24 @@ import 'participation_repository.dart';
 /// Route-scoped data. No participant/check-in data survives account/background.
 /// Writes are never automatically replayed; ambiguous retries keep the same key.
 class ParticipationStore extends ChangeNotifier {
-  ParticipationStore(this.repository, this.access, this.path) {
+  ParticipationStore(
+    this.repository,
+    this.access,
+    this.path, {
+    this.retain = false,
+  }) {
     access.addListener(_account);
   }
   final ParticipationRepository repository;
   final ExperienceAccess access;
   final String path;
+
+  /// Organizing screens keep what is on screen while they reload and after a
+  /// failed write, instead of expiring it. Losing access still clears it.
+  final bool retain;
+
+  /// Answer of the last successful write.
+  Map<String, dynamic>? result;
   Map<String, dynamic>? document, transient;
   Map<String, dynamic> query = {};
   Object? issue;
@@ -49,6 +61,7 @@ class ParticipationStore extends ChangeNotifier {
     _secretTTL?.cancel();
     document = null;
     transient = null;
+    result = null;
     issue = null;
     expired = true;
     loading = false;
@@ -57,8 +70,11 @@ class ParticipationStore extends ChangeNotifier {
     _notify();
   }
 
+  /// Forms write without reading first, so they only need to be active again.
+  void wake() => _foreground = true;
+
   Future<void> resume() async {
-    _foreground = true;
+    wake();
     await load();
   }
 
@@ -91,7 +107,7 @@ class ParticipationStore extends ChangeNotifier {
         transient = null;
         _notify();
       });
-    } else {
+    } else if (!retain) {
       _ttl?.cancel();
       _ttl = Timer(bounded, () {
         document = null;
@@ -114,7 +130,7 @@ class ParticipationStore extends ChangeNotifier {
       _cancel?.cancel();
       loading = true;
       moreLoading = false;
-      document = null;
+      if (!retain) document = null;
       _ttl?.cancel();
     } else {
       moreLoading = true;
@@ -161,6 +177,7 @@ class ParticipationStore extends ChangeNotifier {
           generation == access.generation &&
           _foreground) {
         issue = e;
+        if (_lostAccess(e)) document = null;
       }
     } finally {
       if (!_disposed && revision == _revision) {
@@ -171,12 +188,16 @@ class ParticipationStore extends ChangeNotifier {
     }
   }
 
+  static bool _lostAccess(Object e) =>
+      e is AuthIssue && {401, 403, 404}.contains(e.status);
+
   Future<bool> command(
     String method,
     String endpoint, {
     Map<String, dynamic> body = const {},
     String? etag,
     bool credential = false,
+    bool keyed = false,
     bool keepResult = false,
     bool reload = true,
   }) async {
@@ -190,19 +211,20 @@ class ParticipationStore extends ChangeNotifier {
     busy = true;
     issue = null;
     transient = null;
+    result = null;
     _secretTTL?.cancel();
     _notify();
     final revision = _revision, generation = access.generation;
     final token = _cancel = CancelToken();
     final intent = '$method:$endpoint:${jsonEncode(body)}';
     if (_keys.length > 16) _keys.remove(_keys.keys.first);
-    final key = credential || etag != null
+    final key = credential || etag != null && !keyed
         ? null
         : _keys.putIfAbsent(intent, () => const Uuid().v4());
     var success = false;
     final watch = Stopwatch()..start();
     try {
-      final result = await repository.request(
+      final answer = await repository.request(
         method,
         endpoint,
         body: body,
@@ -217,9 +239,10 @@ class ParticipationStore extends ChangeNotifier {
       }
       _keys.remove(intent);
       success = true;
+      if (retain) result = answer;
       if (keepResult) {
-        transient = result;
-        _freshness(result, secret: true, elapsed: watch.elapsed);
+        transient = answer;
+        _freshness(answer, secret: true, elapsed: watch.elapsed);
       }
     } catch (e) {
       if (!_disposed &&
@@ -227,8 +250,10 @@ class ParticipationStore extends ChangeNotifier {
           generation == access.generation &&
           _foreground) {
         issue = e;
-        document = null;
-        expired = true;
+        if (!retain) {
+          document = null;
+          expired = true;
+        }
         if (e is AuthIssue &&
             !{
               'network',
@@ -258,6 +283,7 @@ class ParticipationStore extends ChangeNotifier {
     _keys.clear();
     document = null;
     transient = null;
+    result = null;
     super.dispose();
   }
 }
@@ -268,6 +294,19 @@ final participationStoreProvider = Provider.autoDispose
         ref.watch(participationRepositoryProvider),
         ref.watch(experienceAccessProvider),
         path,
+      );
+      ref.onDispose(store.dispose);
+      return store;
+    });
+
+/// Same boundary for the screens that organize an event.
+final organizerStoreProvider = Provider.autoDispose
+    .family<ParticipationStore, String>((ref, path) {
+      final store = ParticipationStore(
+        ref.watch(participationRepositoryProvider),
+        ref.watch(experienceAccessProvider),
+        path,
+        retain: true,
       );
       ref.onDispose(store.dispose);
       return store;

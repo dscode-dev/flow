@@ -13,6 +13,7 @@ import '../../domain/experience.dart';
 import '../../domain/experience_time.dart';
 import '../../domain/location_search.dart';
 import '../widgets/experience_widgets.dart';
+import '../widgets/instant_picker.dart';
 
 class ExperienceEditorPage extends ConsumerStatefulWidget {
   const ExperienceEditorPage({super.key, this.id});
@@ -157,53 +158,11 @@ class _ExperienceEditorPageState extends ConsumerState<ExperienceEditorPage> {
         (start ? input.startsAt : input.endsAt) ??
         input.startsAt ??
         DateTime.now().toUtc();
-    final local = ExperienceTime.local(current, zone);
-    final date = await showDatePicker(
-      context: context,
-      initialDate: DateTime(local.year, local.month, local.day),
-      firstDate: DateTime(1970),
-      lastDate: DateTime(2100),
-    );
-    if (date == null || !mounted || !_sameAccount(generation)) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: local.hour, minute: local.minute),
-    );
-    if (time == null || !mounted || !_sameAccount(generation)) return;
-    final candidates = ExperienceTime.candidates(
-      zone,
-      DateTime.utc(date.year, date.month, date.day, time.hour, time.minute),
-    );
-    if (candidates.isEmpty) {
-      _notice(
-        'Este horário não existe nesse fuso por uma mudança de horário de verão. Escolha outro horário.',
-      );
-      return;
-    }
-    DateTime? selected = candidates.singleOrNull;
-    selected ??= await showDialog<DateTime>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Este horário acontece duas vezes'),
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'Escolha o instante desejado. Nenhuma opção foi selecionada automaticamente.',
-            ),
-          ),
-          for (final candidate in candidates)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, candidate),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  '${ExperienceTime.local(candidate, zone).timeZoneName} · ${candidate.toIso8601String()}',
-                ),
-              ),
-            ),
-        ],
-      ),
+    final selected = await pickEventInstant(
+      context,
+      current: current,
+      zone: zone,
+      notice: _notice,
     );
     if (selected != null && _sameAccount(generation)) {
       _controller.field(
@@ -384,7 +343,7 @@ class _ExperienceEditorPageState extends ConsumerState<ExperienceEditorPage> {
                                       const Padding(
                                         padding: EdgeInsets.only(bottom: 16),
                                         child: Text(
-                                          'Publicada: somente título, descrição, ticket e capa podem ser corrigidos antes do fim.',
+                                          'Publicada: aqui você corrige título, descrição, ticket e capa. Para data e local, volte e toque em “Mudar data ou local”.',
                                         ),
                                       ),
                                     ..._section(state, enabled, published),
@@ -839,8 +798,10 @@ class _ExperienceEditorPageState extends ConsumerState<ExperienceEditorPage> {
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const SizedBox(height: 12),
-          const Text(
-            'Para publicar, informe título, descrição, categoria disponível, início/fim, fuso, ponto e nome do local. A capa é opcional. O servidor valida a agenda, os dados e sua autorização.',
+          Text(
+            input.visibility == ExperienceVisibility.private
+                ? 'Para publicar uma experiência privada, basta o título. Data e local podem ficar a definir.'
+                : 'Para publicar, informe título, descrição, categoria disponível, início/fim, fuso, ponto e nome do local. A capa é opcional. O servidor valida a agenda, os dados e sua autorização.',
           ),
           const SizedBox(height: 12),
           const Text(

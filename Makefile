@@ -57,6 +57,10 @@ participation-test:
 participation-mobile-contract:
 	FLOW_FLUTTER_CONTRACT_BIN="$(FLUTTER)" FLOW_EXPERIENCES_TEST_FILTER=TestFlutterParticipationContract sh scripts/experiences-test.sh
 
+.PHONY: guest-list-mobile-contract
+guest-list-mobile-contract:
+	FLOW_FLUTTER_CONTRACT_BIN="$(FLUTTER)" FLOW_EXPERIENCES_TEST_FILTER=TestFlutterGuestListContract sh scripts/experiences-test.sh
+
 experiences-maintenance:
 	$(COMPOSE) run --rm api /app/experiences-maintenance
 

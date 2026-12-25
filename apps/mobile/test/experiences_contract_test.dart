@@ -101,8 +101,16 @@ void main() {
         outsider.get(draft.id),
         throwsA(isA<ExperienceIssue>().having((e) => e.status, 'status', 404)),
       );
+      // Only a private event may be announced with the title alone.
+      final open = await repo.create(
+        const ExperienceInput(
+          title: 'Rascunho público incompleto',
+          visibility: ExperienceVisibility.public,
+        ),
+        const Uuid().v4(),
+      );
       await expectLater(
-        repo.transition(draft, 'publish'),
+        repo.transition(open, 'publish'),
         throwsA(
           isA<ExperienceIssue>().having(
             (e) => e.code,

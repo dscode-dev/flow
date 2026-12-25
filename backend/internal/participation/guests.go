@@ -19,6 +19,7 @@ import (
 const (
 	maxGuests = 5000
 	maxSeats  = 50
+	maxNames  = 100
 )
 
 type GuestInput struct {
@@ -38,6 +39,13 @@ type PartyInput struct {
 	RespondBy    *time.Time   `json:"respond_by"`
 	MomentIDs    []string     `json:"moment_ids,omitempty"`
 	Guests       []GuestInput `json:"guests"`
+}
+
+// NamesInput adds simple invitations, one per name, without contact or companions.
+type NamesInput struct {
+	Names      []string `json:"names"`
+	GroupLabel string   `json:"group_label,omitempty"`
+	MomentIDs  []string `json:"moment_ids,omitempty"`
 }
 type AnswerInput struct {
 	MomentID string `json:"moment_id"`
@@ -256,24 +264,66 @@ func (s *Service) AddParty(ctx context.Context, a *identity.Session, eid, key st
 		if err = guestLimit(ctx, q, eid, len(in.Guests)); err != nil {
 			return nil, err
 		}
-		p, err := q.InsertParty(ctx, dbgen.InsertPartyParams{ID: newID(), ExperienceID: id(eid), Label: in.Label, GroupLabel: in.GroupLabel, Seats: in.Seats, ContactPhone: text(in.ContactPhone), ContactEmail: text(in.ContactEmail), RespondBy: instant(in.RespondBy), CreatedBy: id(a.UserID)})
+		party, err := insertParty(ctx, q, eid, a.UserID, in, covered)
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range covered {
-			if err = q.AddPartyMoment(ctx, dbgen.AddPartyMomentParams{PartyID: p.ID, MomentID: m, ExperienceID: id(eid)}); err != nil {
-				return nil, err
-			}
+		return partyResult(ctx, q, eid, party, true)
+	})
+}
+func insertParty(ctx context.Context, q *dbgen.Queries, eid, actor string, in PartyInput, covered []pgtype.UUID) (pgtype.UUID, error) {
+	p, err := q.InsertParty(ctx, dbgen.InsertPartyParams{ID: newID(), ExperienceID: id(eid), Label: in.Label, GroupLabel: in.GroupLabel, Seats: in.Seats, ContactPhone: text(in.ContactPhone), ContactEmail: text(in.ContactEmail), RespondBy: instant(in.RespondBy), CreatedBy: id(actor)})
+	if err != nil {
+		return p.ID, err
+	}
+	for _, m := range covered {
+		if err = q.AddPartyMoment(ctx, dbgen.AddPartyMomentParams{PartyID: p.ID, MomentID: m, ExperienceID: id(eid)}); err != nil {
+			return p.ID, err
 		}
-		for _, g := range in.Guests {
-			if _, err = q.InsertGuest(ctx, dbgen.InsertGuestParams{ID: newID(), PartyID: p.ID, ExperienceID: id(eid), Name: g.Name, AgeGroup: g.AgeGroup, AddedBy: "TEAM"}); err != nil {
-				return nil, err
-			}
+	}
+	for _, g := range in.Guests {
+		if _, err = q.InsertGuest(ctx, dbgen.InsertGuestParams{ID: newID(), PartyID: p.ID, ExperienceID: id(eid), Name: g.Name, AgeGroup: g.AgeGroup, AddedBy: "TEAM"}); err != nil {
+			return p.ID, err
 		}
-		if err = emitList(ctx, q, eid, "TEAM", a.UserID, "guest_list.party_created", str(p.ID), p.Version, "ACTIVE"); err != nil {
+	}
+	return p.ID, emitList(ctx, q, eid, "TEAM", actor, "guest_list.party_created", str(p.ID), p.Version, "ACTIVE")
+}
+
+// AddNames creates one invitation per name, all or nothing: a pasted list costs
+// one write instead of exhausting the per-minute limit.
+func (s *Service) AddNames(ctx context.Context, a *identity.Session, eid, key string, in NamesInput, request string) (json.RawMessage, error) {
+	if len(in.Names) < 1 || len(in.Names) > maxNames {
+		return nil, ErrInvalid
+	}
+	all := make([]PartyInput, 0, len(in.Names))
+	for _, name := range in.Names {
+		p := PartyInput{GroupLabel: in.GroupLabel, MomentIDs: slices.Clone(in.MomentIDs), Guests: []GuestInput{{Name: name}}}
+		if err := p.normalize(); err != nil {
 			return nil, err
 		}
-		return partyResult(ctx, q, eid, p.ID, true)
+		all = append(all, p)
+	}
+	return s.runAs(ctx, a, eid, key, "party.create_names", request, all, true, canManageList, func(ctx context.Context, q *dbgen.Queries, c state, _ string) (any, error) {
+		if !c.plannable() {
+			return nil, ErrState
+		}
+		existing, err := planned(ctx, q, eid)
+		if err != nil {
+			return nil, err
+		}
+		covered, err := partyMoments(existing, all[0].MomentIDs)
+		if err != nil {
+			return nil, err
+		}
+		if err = guestLimit(ctx, q, eid, len(all)); err != nil {
+			return nil, err
+		}
+		for _, p := range all {
+			if _, err = insertParty(ctx, q, eid, a.UserID, p, covered); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"created": len(all)}, nil
 	})
 }
 func guestLimit(ctx context.Context, q *dbgen.Queries, eid string, adding int) error {
@@ -606,7 +656,7 @@ func (s *Service) Party(ctx context.Context, a *identity.Session, eid, pid strin
 		return partyResult(ctx, q, eid, id(pid), canManageList(role))
 	})
 }
-func (s *Service) Parties(ctx context.Context, a *identity.Session, eid, answer, group, raw string, limit int) (json.RawMessage, error) {
+func (s *Service) Parties(ctx context.Context, a *identity.Session, eid, answer, group, search, raw string, limit int) (json.RawMessage, error) {
 	switch answer {
 	case "", "PENDING", "GOING", "MAYBE", "DECLINED", "RECONFIRM":
 	default:
@@ -616,16 +666,19 @@ func (s *Service) Parties(ctx context.Context, a *identity.Session, eid, answer,
 	if err != nil || limit < 1 || limit > 50 {
 		return nil, ErrInvalid
 	}
+	if search, err = line(search, 0, 60); err != nil {
+		return nil, err
+	}
 	if a == nil {
 		return nil, identity.ErrUnauthorized
 	}
-	scope, _ := json.Marshal([]any{a.UserID, eid, "guest-list", answer, group, limit})
+	scope, _ := json.Marshal([]any{a.UserID, eid, "guest-list", answer, group, search, limit})
 	cur, err := s.cursor(raw, string(scope))
 	if err != nil {
 		return nil, err
 	}
 	return s.runAs(ctx, a, eid, "", "parties", "", nil, false, anyRole, func(ctx context.Context, q *dbgen.Queries, c state, role string) (any, error) {
-		rows, err := q.ListParties(ctx, dbgen.ListPartiesParams{Contacts: canManageList(role), ExperienceID: id(eid), AfterID: id(cur.ID), GroupFilter: group, AnswerFilter: answer, PageLimit: int32(limit + 1)})
+		rows, err := q.ListParties(ctx, dbgen.ListPartiesParams{Contacts: canManageList(role), ExperienceID: id(eid), AfterID: id(cur.ID), GroupFilter: group, AnswerFilter: answer, Search: search, PageLimit: int32(limit + 1)})
 		if err != nil {
 			return nil, err
 		}
@@ -643,6 +696,8 @@ func (s *Service) ListSummary(ctx context.Context, a *identity.Session, eid stri
 			return nil, err
 		}
 		out["role"], out["capacity"], out["occupied"] = role, c.e.Capacity, c.count
+		// What this person can do now, so clients do not repeat lifecycle rules.
+		out["can_edit"], out["can_send"] = canManageList(role) && c.plannable(), canManageList(role) && c.open()
 		return out, nil
 	})
 }

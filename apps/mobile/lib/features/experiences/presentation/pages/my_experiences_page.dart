@@ -8,6 +8,7 @@ import '../../application/experience_controllers.dart';
 import '../../data/experiences_repository.dart';
 import '../../domain/experience.dart';
 import '../../domain/experience_time.dart';
+import '../../../organizer/team_page.dart';
 import '../widgets/experience_widgets.dart';
 
 class MyExperiencesPage extends ConsumerStatefulWidget {
@@ -110,6 +111,12 @@ class _MyExperiencesPageState extends ConsumerState<MyExperiencesPage>
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 16),
+                        child: TeamInvites(),
                       ),
                     ),
                     SliverToBoxAdapter(

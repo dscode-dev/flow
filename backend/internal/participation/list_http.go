@@ -9,7 +9,10 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-const listBody = 32 << 10
+const (
+	listBody  = 32 << 10
+	namesBody = 64 << 10
+)
 
 var listNulls = map[string]bool{"starts_at": true, "ends_at": true, "timezone": true, "location": true, "contact_phone": true, "contact_email": true, "respond_by": true}
 
@@ -133,12 +136,12 @@ func (h *Handler) registerList(r chi.Router) {
 		}))
 
 		r.Get(base+"/guest-list", func(w http.ResponseWriter, r *http.Request) {
-			q, n, err := query(r.URL.RawQuery, "answer", "group")
+			q, n, err := query(r.URL.RawQuery, "answer", "group", "search")
 			if err != nil {
 				respond(w, nil, err, r)
 				return
 			}
-			out, err := h.s.Parties(r.Context(), identityhttp.Session(r), eid(r), q.Get("answer"), q.Get("group"), q.Get("cursor"), n)
+			out, err := h.s.Parties(r.Context(), identityhttp.Session(r), eid(r), q.Get("answer"), q.Get("group"), q.Get("search"), q.Get("cursor"), n)
 			respond(w, out, err, r)
 		})
 		r.Get(base+"/guest-list/summary", func(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +158,18 @@ func (h *Handler) registerList(r chi.Router) {
 				return
 			}
 			out, err := h.s.AddParty(r.Context(), identityhttp.Session(r), eid(r), k, in, req(r))
+			respond(w, out, err, r)
+		})
+		r.Post(base+"/guest-list/names", func(w http.ResponseWriter, r *http.Request) {
+			k, ok := key(w, r)
+			if !ok {
+				return
+			}
+			var in NamesInput
+			if !decodeBody(w, r, &in, namesBody, nil, "names") {
+				return
+			}
+			out, err := h.s.AddNames(r.Context(), identityhttp.Session(r), eid(r), k, in, req(r))
 			respond(w, out, err, r)
 		})
 		const party = base + "/guest-list/parties/{partyId}"

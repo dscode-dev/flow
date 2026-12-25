@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../design/components.dart';
 import '../experiences/domain/experience_time.dart';
+import '../organizer/team_page.dart';
 import 'participation_repository.dart';
 import 'participation_store.dart';
 
@@ -111,6 +112,8 @@ class _AgendaPageState extends ConsumerState<AgendaPage>
                         ),
                       ),
                       const SizedBox(height: 16),
+                      if (section == 'invitations')
+                        const TeamInvites(pendingOnly: true),
                       if (store.loading || store.busy)
                         const LinearProgressIndicator(
                           semanticsLabel: 'Atualizando agenda',

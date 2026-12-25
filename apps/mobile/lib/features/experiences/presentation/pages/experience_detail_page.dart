@@ -8,6 +8,7 @@ import '../../application/experience_controllers.dart';
 import '../../data/experiences_repository.dart';
 import '../../domain/experience.dart';
 import '../widgets/experience_widgets.dart';
+import '../../../organizer/organizer_panel.dart';
 import '../../../participation/participation_panel.dart';
 
 class ExperienceDetailPage extends ConsumerStatefulWidget {
@@ -67,7 +68,7 @@ class _ExperienceDetailPageState extends ConsumerState<ExperienceDetailPage>
     };
     final message = switch (action) {
       'publish' =>
-        '${e.input.visibility.explanation}\n\nConfira título, descrição, categoria, agenda, fuso e local. Após publicar, agenda, local, categoria, capacidade e audiência ficam protegidos.',
+        '${e.input.visibility.explanation}\n\n${e.input.visibility == ExperienceVisibility.private ? 'Basta o título: data e local podem ficar a definir.' : 'Confira título, descrição, categoria, agenda, fuso e local.'} Depois de publicar, categoria, capacidade e audiência ficam protegidas; data e local mudam por “Mudar data ou local”.',
       'cancel' =>
         'O cancelamento não pode ser desfeito. O histórico será preservado.',
       _ => 'A experiência ficará no histórico arquivado. Não será possível republicá-la.',
@@ -191,6 +192,12 @@ class _ExperienceDetailPageState extends ConsumerState<ExperienceDetailPage>
                           state.issue!,
                           retry: () => _controller.load(),
                           actionLabel: 'Buscar versão atual',
+                        ),
+                      if (!e.detailsRedacted)
+                        OrganizerPanel(
+                          e,
+                          key: ValueKey('organizer:${e.id}'),
+                          onMoved: () => _controller.load(),
                         ),
                       OutlinedButton.icon(
                         onPressed: () async {

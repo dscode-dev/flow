@@ -48,3 +48,5 @@ PR-01.C: configuração pública por ambiente em `config/auth.public.example.jso
 ## Participação — PR-06
 
 Detalhes → Sua participação/gestão contextual/check-in; Home → Minha Agenda. Todas as ações usam a sessão e Dio existentes. [Contratos, operação e roteiro físico](../../docs/features/participation.md). Sem câmera/GPS novos: participante mostra código temporário e organizador confere/valida no local. Confirmação e check-in não comprovam pagamento/ingresso externo.
+
+Organização do evento (convidados, programação, equipe e mudança de data): `lib/features/organizer`, aberta pelo painel no detalhe do evento. Telas, regras e o que ainda falta em [Lista de convidados](../../docs/features/guest-list.md). O envio abre o WhatsApp do aparelho; o app não envia mensagem sozinho.

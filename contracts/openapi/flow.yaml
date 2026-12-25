@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Flow API
-  version: 1.9.0
+  version: 1.10.0
   description: 'Identity por PHONE, GOOGLE e APPLE; Experiences e capas S3 verificadas. Credenciais opacas Flow,
     sem senha. Provedores/storage sem configuração retornam 503; nenhuma homologação externa é presumida.'
 servers:
@@ -2807,6 +2807,13 @@ paths:
           type: string
           minLength: 1
           maxLength: 60
+      - name: search
+        in: query
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 60
+        description: 'Parte do nome do convite ou de alguém dele, sem diferenciar acentos nem maiúsculas.'
       - name: limit
         in: query
         schema:
@@ -2877,6 +2884,50 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PartyInput'
+  /v1/experiences/{experienceId}/guest-list/names:
+    post:
+      operationId: createGuestPartiesFromNames
+      summary: 'Cria vários convites de uma vez, um por nome'
+      description: 'Criador, HOST ou MANAGER, inclusive em rascunho. Tudo ou nada: um nome inválido não cria nenhum. Conta como uma gravação no limite por minuto.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - created
+                properties:
+                  created:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuestNamesInput'
   /v1/experiences/{experienceId}/guest-list/parties/{partyId}:
     get:
       operationId: getGuestParty
@@ -8148,6 +8199,30 @@ components:
           minItems: 1
           maxItems: 50
       description: 'Substituição completa no PUT: quem não vier na lista sai do convite. Telefone sem código do país é interpretado como brasileiro e guardado em E.164.'
+    GuestNamesInput:
+      type: object
+      additionalProperties: false
+      required:
+      - names
+      properties:
+        names:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 120
+          minItems: 1
+          maxItems: 100
+        group_label:
+          type: string
+          maxLength: 60
+        moment_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: 'Padrão: momento principal.'
     GuestAnswer:
       type: object
       additionalProperties: false
@@ -8292,6 +8367,8 @@ components:
       additionalProperties: false
       required:
       - role
+      - can_edit
+      - can_send
       - parties
       - seats
       - guests
@@ -8309,6 +8386,12 @@ components:
           - MANAGER
           - DOOR
           - VIEWER
+        can_edit:
+          type: boolean
+          description: 'O papel e a situação do evento permitem mudar a lista agora.'
+        can_send:
+          type: boolean
+          description: 'O link dos convites já pode ser obtido: evento publicado, disponível e não encerrado.'
         parties:
           type: integer
           minimum: 0

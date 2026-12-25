@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -46,6 +47,8 @@ type listParty struct {
 }
 type listTotals struct {
 	Role     string `json:"role"`
+	CanEdit  bool   `json:"can_edit"`
+	CanSend  bool   `json:"can_send"`
 	Parties  int    `json:"parties"`
 	Guests   int    `json:"guests"`
 	Children int    `json:"children"`
@@ -570,5 +573,57 @@ func assertListTrail(t *testing.T, eid string, private ...string) {
 		if err = pool.QueryRow(context.Background(), "SELECT EXISTS(SELECT FROM participation.list_audit a WHERE a.experience_id=$1 AND a::text LIKE '%'||$2||'%') OR EXISTS(SELECT FROM participation.audit a WHERE a.experience_id=$1 AND a::text LIKE '%'||$2||'%') OR EXISTS(SELECT FROM integration.outbox o WHERE o.aggregate_id=$1 AND o.payload::text LIKE '%'||$2||'%')", eid, word).Scan(&leaked); err != nil || leaked {
 			t.Fatal("personal data in the trail", err)
 		}
+	}
+}
+
+// A pasted list is one operation, and anyone can be found by part of the name.
+func TestGuestListNamesAndSearch(t *testing.T) {
+	h := newHarness(t)
+	host, other := user(t, true), user(t, true)
+	e := create(t, h, host, experiences.Input{Title: "Aniversário"})
+	path := pbase(e) + "/guest-list"
+	headers := pkey()
+	body := doc{"names": []string{"Lúcia Souza", " João Pedro ", "Zé"}, "group_label": "Família"}
+	for range 2 { // The repeated intent returns the receipt instead of duplicating.
+		if n := read[struct{ Created int }](t, h.call(t, "POST", path+"/names", host, body, headers, 200)).Created; n != 3 {
+			t.Fatal("created", n)
+		}
+	}
+	addParty(t, h, host, e, doc{"label": "Família 100%", "guests": names("Ana", "Conceição")})
+	if s := totals(t, h, host, e); s.Parties != 4 || s.Guests != 5 || s.Moments[0].Pending != 5 || !s.CanEdit || s.CanSend {
+		t.Fatal("totals", s)
+	}
+	find := func(search string) []string {
+		out := []string{}
+		for _, p := range read[struct{ Items []listParty }](t, h.call(t, "GET", path+"?search="+url.QueryEscape(search), host, nil, nil, 200)).Items {
+			out = append(out, p.Label)
+		}
+		return out
+	}
+	for search, want := range map[string]string{"lucia": "Lúcia Souza", "JOAO": "João Pedro", "conceicao": "Família 100%", "zé": "Zé", "100%": "Família 100%", "%": "Família 100%", "_": "", "ninguém": ""} {
+		if got := strings.Join(find(search), "|"); got != want {
+			t.Fatalf("search %q: %q", search, got)
+		}
+	}
+	many := make([]string, 101)
+	for i := range many {
+		many[i] = fmt.Sprint("Nome ", i)
+	}
+	for _, bad := range []doc{{"names": []string{}}, {"names": many}, {"names": []string{"Bom", ""}}, {"names": []string{"A"}, "moment_ids": []string{uuid.NewString()}}, {"names": []string{"A"}, "contact_phone": "1"}} {
+		h.call(t, "POST", path+"/names", host, bad, pkey(), 400)
+	}
+	h.call(t, "POST", path+"/names", other, doc{"names": []string{"Intruso"}}, pkey(), 404)
+	h.call(t, "GET", path+"?search="+strings.Repeat("a", 61), host, nil, nil, 400)
+	h.call(t, "POST", path+"/names", host, doc{"names": many[:100]}, pkey(), 200)
+	if s := totals(t, h, host, e); s.Parties != 104 {
+		t.Fatal("nothing partial", s.Parties)
+	}
+	joinTeam(t, h, host, other, e, "VIEWER")
+	e = publish(t, h, host, e)
+	if s := totals(t, h, host, e); !s.CanEdit || !s.CanSend {
+		t.Fatal("published list", s.CanEdit, s.CanSend)
+	}
+	if s := totals(t, h, other, e); s.CanEdit || s.CanSend {
+		t.Fatal("viewer cannot manage")
 	}
 }

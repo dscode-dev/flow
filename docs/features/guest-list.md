@@ -1,6 +1,6 @@
 # Lista de convidados, momentos e equipe
 
-[ADR0015](../decisions/0015-guest-list-moments-team.md) explica o porquê, os papéis e a segurança do link. Implementação em `internal/participation` (`team.go`, `moments.go`, `guests.go`, `guest_link.go`) e `internal/experiences` (data a definir, mudança de agenda). Migration 00012. Página do convite em `internal/guestweb`. Sem serviço ou fornecedor novo. Telas Flutter ainda não existem.
+[ADR0015](../decisions/0015-guest-list-moments-team.md) explica o porquê, os papéis e a segurança do link. Implementação em `internal/participation` (`team.go`, `moments.go`, `guests.go`, `guest_link.go`) e `internal/experiences` (data a definir, mudança de agenda). Migrations 00012 e 00013 (busca sem acento). Página do convite em `internal/guestweb`; telas de quem organiza em `apps/mobile/lib/features/organizer`. Sem serviço ou fornecedor novo.
 
 ## Do convite à resposta
 
@@ -29,10 +29,37 @@ Todas em `/v1`, no-store e com o envelope de erro padrão. Escritas exigem `Idem
 | GET `/experiences/{id}/moments` | Equipe ativa |
 | POST `/experiences/{id}/moments`, PUT `/moments/{momentId}`, POST `/moments/{momentId}/remove` | Criador, HOST |
 | GET `/experiences/{id}/guest-list`, `/guest-list/summary`, `/guest-list/parties/{partyId}` | Equipe ativa; contatos só para criador, HOST e MANAGER |
+| POST `/guest-list/names` (até 100 nomes, um convite para cada) | Criador, HOST, MANAGER |
 | POST `/guest-list/parties`, PUT `/parties/{partyId}`, POST `/parties/{partyId}/{remove,replies}` | Criador, HOST, MANAGER |
 | GET `/parties/{partyId}/link`, POST `/parties/{partyId}/link/rotate` | Criador, HOST, MANAGER |
 | GET `/guest-invite`, POST `/guest-invite/replies` | Quem tem o link, sem conta (`Invite-Token`) |
 | POST `/guest-invite/claim` | Quem tem o link, com conta |
+
+`GET /guest-list` aceita `search` (nome do convite ou de qualquer pessoa dele, sem diferenciar acento ou maiúscula), além de grupo, momento e resposta. `/summary` informa `can_edit` e `can_send`; o app usa isso para decidir o que mostrar, e o servidor continua conferindo cada escrita.
+
+`/guest-list/names` é tudo ou nada: um nome inválido ou o limite do evento recusa o lote inteiro.
+
+## Telas do app
+
+No detalhe do evento, a equipe vê o painel **Organização**; quem não é da equipe não vê nada.
+
+| Tela | O que faz |
+| --- | --- |
+| Convidados | Totais por momento, busca, filtros por resposta e grupo |
+| Novo convite | Pessoa, família, acompanhantes sem nome, criança, momentos, contato, prazo e grupo |
+| Colar nomes | Um nome por linha, em lotes de 100; se um lote falhar, os nomes que faltaram ficam no campo |
+| Convite | Enviar pelo WhatsApp, copiar, e-mail, ver como convidado, trocar o link, anotar a resposta de quem ligou |
+| Programação | Momentos com horário e local próprios |
+| Equipe | Chamar por @, mudar papel, tirar, sair |
+| Mudar data ou local | Altera evento publicado e pede nova confirmação |
+
+- O Flow **não envia mensagem sozinho**. O botão abre o WhatsApp com o texto pronto e a pessoa toca em enviar. Sem WhatsApp no aparelho, o convite é copiado.
+- O link é pedido ao servidor na hora do envio e não fica guardado nem aparece na tela. Dados de convidados saem da memória quando a conta muda ou o app vai para segundo plano; formulários em preenchimento são mantidos.
+- Se a conexão cair ao salvar, repetir usa a mesma chave: não duplica convite.
+- Chamados para a equipe aparecem em Agenda → Convites e em Minhas experiências.
+- Sem `INVITE_PUBLIC_ORIGIN`, builds de desenvolvimento usam o endereço da API; em produção o app avisa que falta o endereço, em vez de enviar link quebrado.
+
+Ainda não existe: check-in na porta para quem não tem conta (o papel "Recebe na entrada" só consulta a lista), marca de "convite já enviado", aviso automático de mudança e importação da agenda do telefone.
 
 ## Regras que costumam gerar dúvida
 
@@ -69,3 +96,5 @@ A imagem de prévia é estática; se o desenho da capa mudar, gere outra em 1200
 ## Testes
 
 `internal/experiences/integration/guest_list_test.go`, com PostgreSQL e contrato reais: o casamento de ponta a ponta, o papo na praia, disputa da última vaga entre conta e link, e credencial/entrada inválida. Rodam em `make experiences-test`.
+
+No app: `test/organizer_test.dart` (telas, com servidor em memória) e `test/guest_list_contract_test.dart`, que usa os mesmos modelos contra Go, contrato e PostgreSQL reais em `make guest-list-mobile-contract FLUTTER=$PWD/flutterw`.

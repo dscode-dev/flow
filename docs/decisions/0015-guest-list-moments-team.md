@@ -1,6 +1,6 @@
 # ADR 0015 — Lista de convidados, momentos e equipe
 
-Status: backend e página web do convite implementados; telas Flutter pendentes. Data: 25/12/2026. Complementa ADR0009 e ADR0011, que continuam válidos para quem participa com a própria conta.
+Status: backend, página web do convite e telas Flutter implementados. Data: 25/12/2026. Complementa ADR0009 e ADR0011, que continuam válidos para quem participa com a própria conta.
 
 ## Problema
 

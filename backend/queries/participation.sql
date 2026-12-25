@@ -302,6 +302,8 @@ FROM participation.parties p WHERE p.experience_id=sqlc.arg(experience_id) AND p
  AND (sqlc.arg(answer_filter)::text='' OR EXISTS(SELECT FROM participation.guests g JOIN participation.party_moments pm ON pm.party_id=g.party_id
   LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=pm.moment_id
   WHERE g.party_id=p.id AND CASE sqlc.arg(answer_filter) WHEN 'PENDING' THEN r.guest_id IS NULL WHEN 'RECONFIRM' THEN COALESCE(r.reconfirm,false) ELSE r.answer=sqlc.arg(answer_filter) END))
+ AND (sqlc.arg(search)::text='' OR strpos(participation.plain(p.label),participation.plain(sqlc.arg(search)))>0
+  OR EXISTS(SELECT FROM participation.guests s WHERE s.party_id=p.id AND strpos(participation.plain(s.name),participation.plain(sqlc.arg(search)))>0))
 ORDER BY p.id LIMIT sqlc.arg(page_limit);
 
 -- name: GuestListSummary :one

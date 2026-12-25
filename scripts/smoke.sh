@@ -1,5 +1,5 @@
 #!/bin/sh
-# Somente ambiente local vazio: testa as migrações 00011/00010/00009/00008/00007/00006/00005/00004/00003/00002/00001 e Redis.
+# Somente ambiente local vazio: testa as migrações 00013/00012/00011/00010/00009/00008/00007/00006/00005/00004/00003/00002/00001 e Redis.
 set -eu
 cd "$(dirname "$0")/.."
 compose() { docker compose --env-file .env -f infra/compose/compose.yaml "$@"; }
@@ -42,6 +42,20 @@ DO $$ DECLARE n bigint; BEGIN
 END $$;
 SQL
 compose run --rm migrate /app/migrate status
+compose run --rm migrate /app/migrate down
+compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+DO $$ BEGIN
+ IF to_regprocedure('participation.plain(text)') IS NOT NULL THEN RAISE EXCEPTION 'rollback busca de convidados incompleto'; END IF;
+ IF to_regclass('participation.parties') IS NULL THEN RAISE EXCEPTION 'rollback busca de convidados afetou a lista'; END IF;
+END $$;
+SQL
+compose run --rm migrate /app/migrate down
+compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+DO $$ BEGIN
+ IF to_regclass('participation.parties') IS NOT NULL OR to_regclass('participation.moments') IS NOT NULL OR to_regclass('participation.team') IS NOT NULL THEN RAISE EXCEPTION 'rollback lista de convidados incompleto'; END IF;
+ IF to_regclass('participation.members') IS NULL OR to_regnamespace('chat') IS NULL THEN RAISE EXCEPTION 'rollback lista de convidados afetou módulos anteriores'; END IF;
+END $$;
+SQL
 compose run --rm migrate /app/migrate down
 compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
 DO $$ BEGIN

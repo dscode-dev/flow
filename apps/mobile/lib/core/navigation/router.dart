@@ -16,6 +16,13 @@ import '../../features/explore/flow_management_page.dart';
 import '../../features/participation/agenda_page.dart';
 import '../../features/participation/participation_management_page.dart';
 import '../../features/participation/checkin_page.dart';
+import '../../features/organizer/guest_list_page.dart';
+import '../../features/organizer/moments_page.dart';
+import '../../features/organizer/names_page.dart';
+import '../../features/organizer/party_editor_page.dart';
+import '../../features/organizer/party_page.dart';
+import '../../features/organizer/reschedule_page.dart';
+import '../../features/organizer/team_page.dart';
 import '../../features/social/social_page.dart';
 import '../../features/event_space/event_space_page.dart';
 import '../../features/social/social_compose_page.dart';
@@ -36,7 +43,7 @@ bool isExperiencePath(String path) =>
     path == '/experiences' ||
     path == '/experiences/new' ||
     RegExp(
-      r'^/experiences/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/edit|/flow|/participants|/check-in|/space|/space/new)?$',
+      r'^/experiences/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/edit|/flow|/participants|/check-in|/space|/space/new|/team|/moments|/reschedule|/guests(/new|/names|/[0-9a-fA-F-]{36}(/edit)?)?)?$',
     ).hasMatch(path);
 
 // Only an explicit local route is retained. Never accept returnTo/absolute URLs.
@@ -73,12 +80,19 @@ String? authRedirect(
   return '/welcome';
 }
 
+/// Tells a page that it is visible again. The future of a push does not survive
+/// the route refresh that happens when the app returns from background.
+final pageObserverProvider = Provider<RouteObserver<PageRoute<dynamic>>>(
+  (ref) => RouteObserver<PageRoute<dynamic>>(),
+);
+
 final routerProvider = Provider<GoRouter>((ref) {
   final auth = ref.watch(authControllerProvider);
   var destination = '/app';
   final router = GoRouter(
     initialLocation: '/welcome',
     refreshListenable: auth,
+    observers: [ref.read(pageObserverProvider)],
     redirect: (context, state) {
       if (isExperiencePath(state.uri.path) &&
           state.uri.query.isEmpty &&
@@ -166,6 +180,42 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/experiences/:id/check-in',
         builder: (_, state) => CheckinPage(state.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/guests',
+        builder: (_, s) => GuestListPage(s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/guests/new',
+        builder: (_, s) => PartyEditorPage(s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/guests/names',
+        builder: (_, s) => NamesPage(s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/guests/:party',
+        builder: (_, s) =>
+            PartyPage(s.pathParameters['id']!, s.pathParameters['party']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/guests/:party/edit',
+        builder: (_, s) => PartyEditorPage(
+          s.pathParameters['id']!,
+          partyId: s.pathParameters['party']!,
+        ),
+      ),
+      GoRoute(
+        path: '/experiences/:id/team',
+        builder: (_, s) => TeamPage(s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/moments',
+        builder: (_, s) => MomentsPage(s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: '/experiences/:id/reschedule',
+        builder: (_, s) => ReschedulePage(s.pathParameters['id']!),
       ),
       GoRoute(path: '/flows', builder: (_, _) => const FlowsViewerPage()),
       GoRoute(
