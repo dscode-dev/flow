@@ -69,7 +69,13 @@ func contextFor(ctx context.Context, q *dbgen.Queries, eid, user string) (state,
 }
 func (s state) owner(user string) bool { return s.e.CreatorUserID == user }
 func (s state) open() bool {
-	return s.e.Status == "PUBLISHED" && s.moderation == "VISIBLE" && s.creatorActive && s.e.EndsAt != nil && s.e.EndsAt.After(s.now)
+	// PRIVATE may be published before its date exists; without an end it has not ended.
+	return s.e.Status == "PUBLISHED" && s.moderation == "VISIBLE" && s.creatorActive && (s.e.EndsAt == nil || s.e.EndsAt.After(s.now))
+}
+
+// plannable covers the preparation that happens before and after publishing.
+func (s state) plannable() bool {
+	return s.open() || s.e.Status == "DRAFT" && s.moderation == "VISIBLE" && s.creatorActive
 }
 func (s state) settings() Settings {
 	return Settings{s.mode, s.e.Capacity, s.count, s.version, s.e.Version, s.e.Visibility, s.open(), s.e.Status == "DRAFT" || s.open()}
@@ -82,7 +88,20 @@ func member(ctx context.Context, q *dbgen.Queries, eid, user string) (dbgen.Part
 	return m, err
 }
 func saveMember(ctx context.Context, q *dbgen.Queries, m dbgen.ParticipationMember) (dbgen.ParticipationMember, error) {
-	return q.SaveParticipationMember(ctx, dbgen.SaveParticipationMemberParams{ID: m.ID, ExperienceID: m.ExperienceID, UserID: m.UserID, Interested: m.Interested, State: m.State, Blocked: m.Blocked})
+	saved, err := q.SaveParticipationMember(ctx, dbgen.SaveParticipationMemberParams{ID: m.ID, ExperienceID: m.ExperienceID, UserID: m.UserID, Interested: m.Interested, State: m.State, Blocked: m.Blocked})
+	if err != nil {
+		return saved, err
+	}
+	// Single choke point: the guest list never contradicts the account's state.
+	if saved.State == "CONFIRMED" {
+		err = q.ConfirmLinkedGuestReply(ctx, dbgen.ConfirmLinkedGuestReplyParams{ExperienceID: m.ExperienceID, UserID: m.UserID})
+	} else {
+		err = q.WithdrawLinkedGuestReply(ctx, dbgen.WithdrawLinkedGuestReplyParams{ExperienceID: m.ExperienceID, UserID: m.UserID})
+	}
+	if err == nil && saved.Blocked {
+		err = q.RevokeBlockedTeamMember(ctx, dbgen.RevokeBlockedTeamMemberParams{ExperienceID: m.ExperienceID, UserID: m.UserID})
+	}
+	return saved, err
 }
 func invitation(i dbgen.ParticipationInvitation, now time.Time) Invitation {
 	return Invitation{str(i.ID), str(i.ExperienceID), str(i.InviteeUserID), i.State, i.ExpiresAt.Time, i.Version, !i.ExpiresAt.Time.After(now)}

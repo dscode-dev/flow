@@ -77,3 +77,13 @@ DELETE FROM experiences.rate_limits WHERE window_start<now()-interval '2 days';
 
 -- name: CleanupExperienceAudit :exec
 DELETE FROM experiences.audit_events WHERE created_at<now()-interval '180 days';
+
+-- name: InsertExperienceChange :exec
+INSERT INTO experiences.changes(id,experience_id,actor_user_id,version,schedule_changed,place_changed,reconfirmation,previous_starts_at,previous_ends_at,previous_timezone,previous_venue_name)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11);
+
+-- name: ListExperienceChanges :many
+SELECT * FROM experiences.changes WHERE experience_id=$1 ORDER BY version DESC LIMIT 20;
+
+-- name: CleanupExperienceChanges :exec
+DELETE FROM experiences.changes WHERE created_at<now()-interval '180 days';

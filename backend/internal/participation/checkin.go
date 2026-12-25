@@ -25,7 +25,7 @@ func (s *Service) codeHash(eid, code string) []byte {
 	return m.Sum(nil)
 }
 func (s *Service) checkinWindow(c state) bool {
-	return c.open() && c.e.StartsAt != nil && !c.now.Before(c.e.StartsAt.Add(-time.Duration(s.config.CheckinLeadMinutes)*time.Minute))
+	return c.open() && c.e.StartsAt != nil && c.e.EndsAt != nil && !c.now.Before(c.e.StartsAt.Add(-time.Duration(s.config.CheckinLeadMinutes)*time.Minute))
 }
 func (s *Service) IssueCredential(ctx context.Context, a *identity.Session, eid, request string) (json.RawMessage, error) {
 	return s.run(ctx, a, eid, "", "checkin.issue", request, nil, true, func(ctx context.Context, _ pgx.Tx, q *dbgen.Queries, c state) (any, error) {

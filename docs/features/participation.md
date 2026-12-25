@@ -67,3 +67,7 @@ Roteiro Android/iPhone físico com duas contas: criar PUBLIC/UNLISTED/PRIVATE; m
 ## Integração Event Space — PR-08
 
 CONFIRMED atual continua fonte única de membros; interesse/PENDING/convite pendente não liberam o espaço privado. Remoção/cancelamento/bloqueio revogam acesso e o trigger transacional desativa papel de moderador. Comandos owner remove/block/unblock de experiências anteriormente publicadas também funcionam após o fim/cancelamento/arquivamento, sem reabrir aprovação ou inscrição. Os cinco comandos de gestão aceitam reason categórico opcional, mantendo o corpo `{}`; motivo entra na auditoria existente. [Matriz e efeitos](event-space.md).
+
+## Lista de convidados, momentos e equipe
+
+Convidados sem conta, vários momentos, papéis e mudança de data estão em [Lista de convidados](guest-list.md). `confirmed_count` e a vaga passam a somar convidados GOING no momento principal, sem contar duas vezes quem tem conta. PRIVATE sem data fica aberto até ser cancelado e só tem check-in depois de receber data.

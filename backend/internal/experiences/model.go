@@ -86,6 +86,30 @@ type record struct {
 	Experience
 	ModerationStatus string `json:"moderation_status"`
 }
+
+// RescheduleInput replaces date and place of a published Experience at once.
+type RescheduleInput struct {
+	StartsAt          *time.Time `json:"starts_at"`
+	EndsAt            *time.Time `json:"ends_at"`
+	Timezone          *string    `json:"timezone"`
+	Location          *Location  `json:"location"`
+	VenueName         string     `json:"venue_name"`
+	Address           string     `json:"address"`
+	AskReconfirmation bool       `json:"ask_reconfirmation,omitempty"`
+}
+
+// Change tells people what moved, without repeating the previous address.
+type Change struct {
+	Version           int64      `json:"version"`
+	ChangedAt         time.Time  `json:"changed_at"`
+	ScheduleChanged   bool       `json:"schedule_changed"`
+	PlaceChanged      bool       `json:"place_changed"`
+	Reconfirmation    bool       `json:"reconfirmation"`
+	PreviousStartsAt  *time.Time `json:"previous_starts_at"`
+	PreviousEndsAt    *time.Time `json:"previous_ends_at"`
+	PreviousTimezone  *string    `json:"previous_timezone"`
+	PreviousVenueName string     `json:"previous_venue_name"`
+}
 type Page struct {
 	Items      []Experience `json:"items"`
 	NextCursor *string      `json:"next_cursor"`
@@ -214,7 +238,16 @@ func safeTicket(raw string) bool {
 	}
 	return true // No DNS resolution, preview, redirect or server-side fetch.
 }
+
+// publishable: PRIVATE may be announced before date and place are decided. PUBLIC
+// and UNLISTED keep every requirement because discovery depends on them.
 func publishable(e Experience, now time.Time) bool {
+	if e.Visibility == "PRIVATE" {
+		if utf8.RuneCountInString(e.Title) < 3 || (e.StartsAt == nil) != (e.EndsAt == nil) {
+			return false
+		}
+		return e.StartsAt == nil || e.Timezone != nil && e.EndsAt.After(now) && e.StartsAt.Before(now.AddDate(5, 0, 0))
+	}
 	return utf8.RuneCountInString(e.Title) >= 3 && utf8.RuneCountInString(e.Description) >= 10 && e.CategoryID != nil && e.StartsAt != nil && e.EndsAt != nil && e.Timezone != nil && e.Location != nil && utf8.RuneCountInString(e.VenueName) >= 2 && e.EndsAt.After(now) && e.StartsAt.Before(now.Add(366*24*time.Hour))
 }
 func phase(e *Experience, now time.Time) {

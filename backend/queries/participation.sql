@@ -3,7 +3,7 @@ SELECT participation.can_access($1::uuid,$2::uuid)::boolean;
 
 -- name: ParticipationContext :one
 SELECT d.document::jsonb AS document, (CASE WHEN d.visibility='PRIVATE' THEN 'INVITE' ELSE COALESCE(s.mode,'FREE') END)::text AS mode,COALESCE(s.version,1)::bigint AS settings_version,
- (SELECT count(*) FROM participation.members m WHERE m.experience_id=d.id AND m.state='CONFIRMED')::bigint AS confirmed_count,
+ participation.occupied(d.id,NULL,NULL)::bigint AS confirmed_count,
  (SELECT status FROM identity.users WHERE id=d.creator_user_id)::text AS creator_status,
  participation.can_access(d.id,sqlc.arg(viewer)::uuid)::boolean AS accessible,clock_timestamp()::timestamptz AS as_of
 FROM experiences.documents d LEFT JOIN participation.settings s ON s.experience_id=d.id WHERE d.id=sqlc.arg(experience_id);
@@ -125,10 +125,10 @@ WITH mine AS (
  LEFT JOIN participation.checkins c ON c.experience_id=e.id AND c.user_id=sqlc.arg(viewer)
 ), selected AS (
  SELECT *,CASE WHEN accessible THEN actual_time ELSE relation_time END AS sort_time FROM entries
- WHERE (sqlc.arg(section)::text='upcoming' AND member_state='CONFIRMED' AND status='PUBLISHED' AND ends_at>now() AND accessible)
- OR (sqlc.arg(section)='interests' AND interested AND status='PUBLISHED' AND ends_at>now() AND accessible)
- OR (sqlc.arg(section)='pending' AND member_state='PENDING' AND status='PUBLISHED' AND ends_at>now() AND accessible)
- OR (sqlc.arg(section)='invitations' AND invitation_state='PENDING' AND invitation_expires_at>now() AND status='PUBLISHED' AND ends_at>now() AND accessible)
+ WHERE (sqlc.arg(section)::text='upcoming' AND member_state='CONFIRMED' AND status='PUBLISHED' AND (ends_at IS NULL OR ends_at>now()) AND accessible)
+ OR (sqlc.arg(section)='interests' AND interested AND status='PUBLISHED' AND (ends_at IS NULL OR ends_at>now()) AND accessible)
+ OR (sqlc.arg(section)='pending' AND member_state='PENDING' AND status='PUBLISHED' AND (ends_at IS NULL OR ends_at>now()) AND accessible)
+ OR (sqlc.arg(section)='invitations' AND invitation_state='PENDING' AND invitation_expires_at>now() AND status='PUBLISHED' AND (ends_at IS NULL OR ends_at>now()) AND accessible)
  OR (sqlc.arg(section)='history' AND (member_state IN ('DECLINED','CANCELLED','REMOVED') OR status<>'PUBLISHED' OR ends_at<=now() OR NOT accessible OR invitation_state IN ('DECLINED','REVOKED') OR invitation_expires_at<=now()))
 )
 SELECT jsonb_build_object('experience_id',id,'title',CASE WHEN accessible THEN title ELSE 'Experiência indisponível' END,
@@ -150,3 +150,175 @@ DELETE FROM participation.checkin_credentials WHERE id IN (SELECT id FROM partic
 DELETE FROM participation.rate_limits WHERE (user_id,window_start) IN (SELECT user_id,window_start FROM participation.rate_limits WHERE window_start<now()-interval '2 days' ORDER BY window_start LIMIT 500);
 -- name: CleanupParticipationAudit :exec
 DELETE FROM participation.audit WHERE id IN (SELECT id FROM participation.audit WHERE created_at<now()-interval '180 days' ORDER BY created_at,id LIMIT 500);
+
+-- Guest list, moments and team (ADR 0015).
+-- name: ParticipationRole :one
+SELECT COALESCE(participation.team_role(sqlc.arg(experience_id)::uuid,sqlc.arg(viewer)::uuid),'')::text;
+
+-- name: GetTeamMember :one
+SELECT * FROM participation.team WHERE experience_id=$1 AND user_id=$2;
+
+-- name: SaveTeamMember :one
+INSERT INTO participation.team(experience_id,user_id,role,state,invited_by) VALUES($1,$2,$3,$4,$5)
+ON CONFLICT(experience_id,user_id) DO UPDATE SET role=excluded.role,state=excluded.state,invited_by=excluded.invited_by,
+ version=participation.team.version+1,updated_at=clock_timestamp() RETURNING *;
+
+-- name: CountTeam :one
+SELECT count(*) FROM participation.team WHERE experience_id=$1 AND state IN ('INVITED','ACTIVE');
+
+-- name: ListTeam :many
+SELECT jsonb_build_object('user_id',t.user_id,'role',t.role,'state',t.state,'version',t.version,'updated_at',t.updated_at,
+ 'display_name',CASE WHEN u.status='active' THEN COALESCE(p.display_name,'') ELSE 'Conta indisponível' END,
+ 'handle',CASE WHEN u.status='active' THEN p.handle ELSE NULL END)::jsonb AS document
+FROM participation.team t JOIN identity.users u ON u.id=t.user_id LEFT JOIN identity.profiles p ON p.user_id=t.user_id
+WHERE t.experience_id=$1 AND t.state IN ('INVITED','ACTIVE') ORDER BY t.created_at,t.user_id;
+
+-- name: ListMyTeams :many
+SELECT jsonb_build_object('experience_id',e.id,'title',e.title,'status',e.status,'starts_at',e.starts_at,'timezone',e.timezone,
+ 'role',t.role,'state',t.state,'version',t.version)::jsonb AS document
+FROM participation.team t JOIN experiences.experiences e ON e.id=t.experience_id
+WHERE t.user_id=sqlc.arg(viewer) AND t.state IN ('INVITED','ACTIVE') AND e.status<>'ARCHIVED' AND participation.can_access(e.id,sqlc.arg(viewer))
+ORDER BY t.updated_at DESC,e.id LIMIT 100;
+
+-- name: InsertMoment :one
+INSERT INTO participation.moments(id,experience_id,main,title,position,starts_at,ends_at,timezone,venue_name,address,point)
+VALUES(sqlc.arg(id),sqlc.arg(experience_id),sqlc.arg(main),sqlc.arg(title),sqlc.arg(position),sqlc.narg(starts_at),sqlc.narg(ends_at),sqlc.narg(timezone),sqlc.arg(venue_name),sqlc.arg(address),
+ CASE WHEN sqlc.narg(longitude)::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(sqlc.narg(longitude)::float8,sqlc.narg(latitude)::float8),4326)::geography END) RETURNING id,version;
+
+-- name: UpdateMoment :one
+UPDATE participation.moments SET title=sqlc.arg(title),position=sqlc.arg(position),starts_at=sqlc.narg(starts_at),ends_at=sqlc.narg(ends_at),timezone=sqlc.narg(timezone),
+ venue_name=sqlc.arg(venue_name),address=sqlc.arg(address),
+ point=CASE WHEN sqlc.narg(longitude)::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(sqlc.narg(longitude)::float8,sqlc.narg(latitude)::float8),4326)::geography END,
+ version=version+1,updated_at=clock_timestamp() WHERE id=sqlc.arg(id) AND experience_id=sqlc.arg(experience_id) RETURNING id,version;
+
+-- name: DeleteMoment :exec
+DELETE FROM participation.moments WHERE id=$1 AND experience_id=$2 AND NOT main;
+
+-- name: MomentIsOnlyOneOfSomeParty :one
+SELECT EXISTS(SELECT FROM participation.party_moments a WHERE a.moment_id=$1
+ AND NOT EXISTS(SELECT FROM participation.party_moments b WHERE b.party_id=a.party_id AND b.moment_id<>a.moment_id));
+
+-- name: ListMoments :many
+SELECT jsonb_build_object('id',m.id,'main',m.main,'title',m.title,'position',m.position,'version',m.version,
+ 'starts_at',CASE WHEN m.main THEN e.starts_at ELSE m.starts_at END,'ends_at',CASE WHEN m.main THEN e.ends_at ELSE m.ends_at END,
+ 'timezone',CASE WHEN m.main THEN e.timezone ELSE m.timezone END,'venue_name',CASE WHEN m.main THEN e.venue_name ELSE m.venue_name END,
+ 'address',CASE WHEN m.main THEN e.address ELSE m.address END,
+ 'location',CASE WHEN m.main THEN d.document->'location' WHEN m.point IS NULL THEN NULL ELSE
+  jsonb_build_object('latitude',round(ST_Y(m.point::geometry)::numeric,6),'longitude',round(ST_X(m.point::geometry)::numeric,6)) END)::jsonb AS document
+FROM participation.moments m JOIN experiences.experiences e ON e.id=m.experience_id JOIN experiences.documents d ON d.id=e.id
+WHERE m.experience_id=sqlc.arg(experience_id)
+ AND (sqlc.narg(party_id)::uuid IS NULL OR EXISTS(SELECT FROM participation.party_moments pm WHERE pm.party_id=sqlc.narg(party_id) AND pm.moment_id=m.id))
+ORDER BY m.main DESC,m.position,m.id;
+
+-- name: InsertParty :one
+INSERT INTO participation.parties(id,experience_id,label,group_label,seats,contact_phone,contact_email,respond_by,created_by)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *;
+
+-- name: UpdateParty :one
+UPDATE participation.parties SET label=$3,group_label=$4,seats=$5,contact_phone=$6,contact_email=$7,respond_by=$8,
+ version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND experience_id=$2 RETURNING *;
+
+-- name: TouchParty :one
+UPDATE participation.parties SET version=version+1,updated_at=clock_timestamp(),last_reply_at=clock_timestamp() WHERE id=$1 RETURNING *;
+
+-- name: RotatePartyLink :one
+UPDATE participation.parties SET link_version=link_version+1,version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING *;
+
+-- name: GetParty :one
+SELECT * FROM participation.parties WHERE id=$1;
+
+-- name: DeleteParty :exec
+DELETE FROM participation.parties WHERE id=$1;
+
+-- name: AddPartyMoment :exec
+INSERT INTO participation.party_moments(party_id,moment_id,experience_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING;
+
+-- name: KeepPartyMoments :exec
+DELETE FROM participation.party_moments WHERE party_id=$1 AND moment_id<>ALL(sqlc.arg(keep)::uuid[]);
+
+-- name: CountExperienceGuests :one
+SELECT count(*) FROM participation.guests WHERE experience_id=$1;
+
+-- name: ListPartyGuests :many
+SELECT * FROM participation.guests WHERE party_id=$1 ORDER BY id;
+
+-- name: InsertGuest :one
+INSERT INTO participation.guests(id,party_id,experience_id,name,age_group,added_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *;
+
+-- name: UpdateGuest :exec
+UPDATE participation.guests SET name=$2,age_group=$3,version=version+1,updated_at=clock_timestamp() WHERE id=$1;
+
+-- name: LinkGuest :exec
+UPDATE participation.guests SET user_id=$2,version=version+1,updated_at=clock_timestamp() WHERE id=$1;
+
+-- name: DeleteGuest :exec
+DELETE FROM participation.guests WHERE id=$1;
+
+-- name: GetLinkedGuest :one
+SELECT * FROM participation.guests WHERE experience_id=$1 AND user_id=$2;
+
+-- name: SaveReply :exec
+INSERT INTO participation.replies(guest_id,party_id,moment_id,answer,answered_by) VALUES($1,$2,$3,$4,$5)
+ON CONFLICT(guest_id,moment_id) DO UPDATE SET answer=excluded.answer,reconfirm=false,answered_by=excluded.answered_by,answered_at=clock_timestamp();
+
+-- name: GuestMainAnswer :one
+SELECT COALESCE((SELECT r.answer FROM participation.replies r JOIN participation.moments m ON m.id=r.moment_id AND m.main WHERE r.guest_id=$1),'')::text;
+
+-- Keeps the linked guest's main answer equal to a confirmed participation.
+-- name: ConfirmLinkedGuestReply :exec
+INSERT INTO participation.replies(guest_id,party_id,moment_id,answer,answered_by)
+SELECT g.id,g.party_id,m.id,'GOING','GUEST' FROM participation.guests g
+JOIN participation.moments m ON m.experience_id=g.experience_id AND m.main
+JOIN participation.party_moments pm ON pm.party_id=g.party_id AND pm.moment_id=m.id
+WHERE g.experience_id=sqlc.arg(experience_id) AND g.user_id=sqlc.arg(user_id)
+ON CONFLICT(guest_id,moment_id) DO UPDATE SET answer=excluded.answer,reconfirm=false,answered_by=excluded.answered_by,answered_at=clock_timestamp()
+WHERE participation.replies.answer<>excluded.answer;
+
+-- Leaving only undoes GOING: MAYBE and DECLINED are already not attending.
+-- name: WithdrawLinkedGuestReply :exec
+UPDATE participation.replies SET answer='DECLINED',reconfirm=false,answered_by='GUEST',answered_at=clock_timestamp()
+WHERE answer='GOING' AND guest_id=(SELECT g.id FROM participation.guests g WHERE g.experience_id=sqlc.arg(experience_id) AND g.user_id=sqlc.arg(user_id))
+ AND moment_id=(SELECT m.id FROM participation.moments m WHERE m.experience_id=sqlc.arg(experience_id) AND m.main);
+
+-- name: RevokeBlockedTeamMember :exec
+UPDATE participation.team SET state='REMOVED',version=version+1,updated_at=clock_timestamp() WHERE experience_id=$1 AND user_id=$2 AND state IN ('INVITED','ACTIVE');
+
+-- name: AskReconfirmation :exec
+UPDATE participation.replies SET reconfirm=true WHERE answer IN ('GOING','MAYBE')
+ AND moment_id=(SELECT m.id FROM participation.moments m WHERE m.experience_id=$1 AND m.main);
+
+-- name: ListParties :many
+SELECT jsonb_build_object('id',p.id,'label',p.label,'group_label',p.group_label,'seats',p.seats,
+ 'contact_phone',CASE WHEN sqlc.arg(contacts)::boolean THEN p.contact_phone ELSE NULL END,
+ 'contact_email',CASE WHEN sqlc.arg(contacts) THEN p.contact_email ELSE NULL END,
+ 'respond_by',p.respond_by,'last_reply_at',p.last_reply_at,'version',p.version,
+ 'moment_ids',(SELECT COALESCE(jsonb_agg(pm.moment_id ORDER BY m.main DESC,m.position,m.id),'[]') FROM participation.party_moments pm JOIN participation.moments m ON m.id=pm.moment_id WHERE pm.party_id=p.id),
+ 'guests',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',g.id,'name',g.name,'age_group',g.age_group,'added_by',g.added_by,'linked',g.user_id IS NOT NULL,
+  'replies',(SELECT COALESCE(jsonb_agg(jsonb_build_object('moment_id',r.moment_id,'answer',r.answer,'reconfirm',r.reconfirm,'answered_by',r.answered_by,'answered_at',r.answered_at) ORDER BY m.main DESC,m.position,m.id),'[]')
+   FROM participation.replies r JOIN participation.moments m ON m.id=r.moment_id WHERE r.guest_id=g.id)) ORDER BY g.id),'[]') FROM participation.guests g WHERE g.party_id=p.id))::jsonb AS document
+FROM participation.parties p WHERE p.experience_id=sqlc.arg(experience_id) AND p.id>sqlc.arg(after_id)::uuid
+ AND (sqlc.narg(only_id)::uuid IS NULL OR p.id=sqlc.narg(only_id))
+ AND (sqlc.arg(group_filter)::text='' OR p.group_label=sqlc.arg(group_filter))
+ AND (sqlc.arg(answer_filter)::text='' OR EXISTS(SELECT FROM participation.guests g JOIN participation.party_moments pm ON pm.party_id=g.party_id
+  LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=pm.moment_id
+  WHERE g.party_id=p.id AND CASE sqlc.arg(answer_filter) WHEN 'PENDING' THEN r.guest_id IS NULL WHEN 'RECONFIRM' THEN COALESCE(r.reconfirm,false) ELSE r.answer=sqlc.arg(answer_filter) END))
+ORDER BY p.id LIMIT sqlc.arg(page_limit);
+
+-- name: GuestListSummary :one
+SELECT jsonb_build_object('parties',(SELECT count(*) FROM participation.parties a1 WHERE a1.experience_id=sqlc.arg(experience_id)),
+ 'seats',(SELECT COALESCE(sum(a2.seats),0) FROM participation.parties a2 WHERE a2.experience_id=sqlc.arg(experience_id)),
+ 'guests',(SELECT count(*) FROM participation.guests a3 WHERE a3.experience_id=sqlc.arg(experience_id)),
+ 'children',(SELECT count(*) FROM participation.guests a4 WHERE a4.experience_id=sqlc.arg(experience_id) AND a4.age_group='CHILD'),
+ 'groups',(SELECT COALESCE(jsonb_agg(x.group_label ORDER BY x.group_label),'[]') FROM (SELECT DISTINCT a5.group_label FROM participation.parties a5 WHERE a5.experience_id=sqlc.arg(experience_id) AND a5.group_label<>'') x),
+ 'moments',(SELECT COALESCE(jsonb_agg(jsonb_build_object('moment_id',m.id,'title',m.title,'main',m.main,'invited',c.invited,'going',c.going,'maybe',c.maybe,'declined',c.declined,
+  'pending',c.invited-c.going-c.maybe-c.declined,'reconfirm',c.reconfirm) ORDER BY m.main DESC,m.position,m.id),'[]')
+  FROM participation.moments m CROSS JOIN LATERAL (SELECT count(*) AS invited,count(*) FILTER(WHERE r.answer='GOING') AS going,count(*) FILTER(WHERE r.answer='MAYBE') AS maybe,
+   count(*) FILTER(WHERE r.answer='DECLINED') AS declined,count(*) FILTER(WHERE r.reconfirm) AS reconfirm
+   FROM participation.party_moments pm JOIN participation.guests g ON g.party_id=pm.party_id LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=m.id WHERE pm.moment_id=m.id) c
+  WHERE m.experience_id=sqlc.arg(experience_id)))::jsonb AS document;
+
+-- name: InsertListAudit :exec
+INSERT INTO participation.list_audit(id,experience_id,actor_kind,actor_user_id,resource_id,action,resource_version,state,request_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9);
+
+-- name: CleanupParticipationListAudit :exec
+DELETE FROM participation.list_audit WHERE id IN (SELECT id FROM participation.list_audit WHERE created_at<now()-interval '180 days' ORDER BY created_at,id LIMIT 500);

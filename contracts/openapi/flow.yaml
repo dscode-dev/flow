@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Flow API
-  version: 1.8.0
+  version: 1.9.0
   description: 'Identity por PHONE, GOOGLE e APPLE; Experiences e capas S3 verificadas. Credenciais opacas Flow,
     sem senha. Provedores/storage sem configuração retornam 503; nenhuma homologação externa é presumida.'
 servers:
@@ -1282,7 +1282,8 @@ paths:
           $ref: '#/components/responses/RateLimited'
         default:
           $ref: '#/components/responses/Error'
-      description: Somente DRAFT. Título >=3, descrição >=10, categoria habilitada, início/fim UTC com IANA, ponto
+      description: Somente DRAFT. PRIVATE exige apenas título >=3; data e local podem ficar a definir e o início pode
+        ser em até 5 anos. PUBLIC e UNLISTED exigem título >=3, descrição >=10, categoria habilitada, início/fim UTC com IANA, ponto
         e venue >=2. Fim futuro; início até 366 dias; duração >0 e <=31 dias. LIVE aceito. Quota diária e restrição
         de publicação aplicadas, sem aprovação manual. Se já estiver no estado alvo e a versão estiver atual, retorna
         sem novo evento. Conflito de versão é conferido antes da transição.
@@ -2329,6 +2330,872 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ParticipationInvitationInput'
+  /v1/experiences/{experienceId}/reschedule:
+    post:
+      operationId: rescheduleExperience
+      summary: Muda data e local de um evento publicado
+      description: 'Criador ou HOST. Grava histórico e emite experience.rescheduled. Com ask_reconfirmation, GOING e MAYBE do momento principal ficam marcados para reconfirmar, sem perder resposta nem lugar. Sem mudança real, não cria versão.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          headers:
+            ETag:
+              description: Versão forte; usar literalmente no If-Match.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Experience'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: '^"[1-9][0-9]*"$'
+        description: 'Versão atual do recurso. Ausente 428, divergente 412.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperienceRescheduleInput'
+  /v1/experiences/{experienceId}/changes:
+    get:
+      operationId: listExperienceChanges
+      summary: Últimas 20 mudanças de data e local
+      description: Para quem pode ler o evento. Não repete o endereço anterior.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperienceChanges'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/me/teams:
+    get:
+      operationId: listMyTeams
+      summary: Eventos em que a conta ajuda ou foi chamada para ajudar
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyTeams'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/experiences/{experienceId}/team:
+    get:
+      operationId: listTeam
+      summary: Equipe do evento e papel de quem consulta
+      description: Somente equipe ativa e criador.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamList'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: inviteTeamMember
+      summary: Chama uma conta para a equipe
+      description: Criador ou HOST; só o criador chama outro HOST. A pessoa precisa aceitar. Erro uniforme invitation_unavailable.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamInput'
+  /v1/experiences/{experienceId}/team/accept:
+    post:
+      operationId: acceptTeamInvitation
+      summary: Aceita ajudar no evento
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipationEmptyInput'
+  /v1/experiences/{experienceId}/team/decline:
+    post:
+      operationId: declineTeamInvitation
+      summary: Recusa ajudar no evento
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipationEmptyInput'
+  /v1/experiences/{experienceId}/team/{userId}/role:
+    post:
+      operationId: changeTeamRole
+      summary: Muda o papel de alguém da equipe
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamRoleInput'
+  /v1/experiences/{experienceId}/team/{userId}/remove:
+    post:
+      operationId: removeTeamMember
+      summary: Remove alguém da equipe ou sai dela
+      description: Disponível também depois do evento.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipationEmptyInput'
+  /v1/experiences/{experienceId}/moments:
+    get:
+      operationId: listMoments
+      summary: Momentos do evento
+      description: Equipe. Vazio enquanto a lista não for usada.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MomentList'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: createMoment
+      summary: Cria um momento com data e local próprios
+      description: Criador ou HOST. O primeiro uso cria também o momento principal. Máximo de 20.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Moment'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MomentInput'
+  /v1/experiences/{experienceId}/moments/{momentId}:
+    put:
+      operationId: updateMoment
+      summary: Atualiza um momento
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Moment'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: momentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: '^"[1-9][0-9]*"$'
+        description: 'Versão atual do recurso. Ausente 428, divergente 412.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MomentInput'
+  /v1/experiences/{experienceId}/moments/{momentId}/remove:
+    post:
+      operationId: removeMoment
+      summary: Remove um momento e suas respostas
+      description: '409 moment_in_use para o principal ou se algum convite valer somente para ele.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListRemoval'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: momentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipationEmptyInput'
+  /v1/experiences/{experienceId}/guest-list:
+    get:
+      operationId: listGuestParties
+      summary: 'Convites da lista, paginados'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyPage'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: answer
+        in: query
+        schema:
+          type: string
+          enum:
+          - PENDING
+          - GOING
+          - MAYBE
+          - DECLINED
+          - RECONFIRM
+        description: Convites com ao menos uma pessoa nesta situação.
+      - name: group
+        in: query
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 60
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 2048
+  /v1/experiences/{experienceId}/guest-list/summary:
+    get:
+      operationId: getGuestListSummary
+      summary: Totais da lista por momento
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestListSummary'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/experiences/{experienceId}/guest-list/parties:
+    post:
+      operationId: createGuestParty
+      summary: 'Cria um convite para uma pessoa, casal ou família'
+      description: 'Criador, HOST ou MANAGER, inclusive em rascunho. Só um nome é obrigatório; nenhuma conta é necessária. Máximo de 5000 pessoas por evento.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyInput'
+  /v1/experiences/{experienceId}/guest-list/parties/{partyId}:
+    get:
+      operationId: getGuestParty
+      summary: Um convite
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: partyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateGuestParty
+      summary: Atualiza um convite
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: partyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+          pattern: '^"[1-9][0-9]*"$'
+        description: 'Versão atual do recurso. Ausente 428, divergente 412.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyInput'
+  /v1/experiences/{experienceId}/guest-list/parties/{partyId}/remove:
+    post:
+      operationId: removeGuestParty
+      summary: 'Remove o convite e apaga nomes, contato e respostas'
+      description: Disponível também depois do evento.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListRemoval'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: partyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipationEmptyInput'
+  /v1/experiences/{experienceId}/guest-list/parties/{partyId}/replies:
+    post:
+      operationId: replyForGuests
+      summary: Registra resposta recebida por telefone ou pessoalmente
+      description: O prazo do convite não limita a equipe.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: partyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuestReplyInput'
+  /v1/experiences/{experienceId}/guest-list/parties/{partyId}/link:
+    get:
+      operationId: getGuestInviteLink
+      summary: Credencial do convite para enviar
+      description: 'Criador, HOST ou MANAGER, com o evento publicado. Consultar de novo devolve a mesma credencial.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestInviteLink'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: partyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/experiences/{experienceId}/guest-list/parties/{partyId}/link/rotate:
+    post:
+      operationId: rotateGuestInviteLink
+      summary: Invalida os links já enviados deste convite
+      description: A nova credencial é obtida em getGuestInviteLink e não fica em recibo.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: partyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ParticipationEmptyInput'
+  /v1/guest-invite:
+    get:
+      operationId: openGuestInvite
+      summary: Abre o convite sem conta
+      description: A autorização é o próprio convite.
+      security: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestInvite'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: Invite-Token
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+        description: 'Credencial do convite. Nunca enviar em caminho ou query. Inválida, trocada ou removida responde 404.'
+  /v1/guest-invite/replies:
+    post:
+      operationId: replyGuestInvite
+      summary: Responde ao convite sem conta
+      description: '409 reply_deadline_passed após o prazo, capacity_full sem lugar no evento, party_seats_exceeded acima dos lugares do convite.'
+      security: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestInvite'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: Invite-Token
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+        description: 'Credencial do convite. Nunca enviar em caminho ou query. Inválida, trocada ou removida responde 404.'
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuestReplyInput'
+  /v1/guest-invite/claim:
+    post:
+      operationId: claimGuestInvite
+      summary: Vincula um nome do convite à conta autenticada
+      description: Idempotente para a mesma conta. Uma conta ocupa um nome por evento. GOING no momento principal confirma a participação da conta.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestInvite'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: Invite-Token
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+        description: 'Credencial do convite. Nunca enviar em caminho ou query. Inválida, trocada ou removida responde 404.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GuestClaimInput'
   /v1/experiences/{experienceId}/participants/{userId}/approve:
     post:
       operationId: approveExperienceParticipant
@@ -4604,7 +5471,7 @@ components:
           nullable: true
       description: 'POST aceita rascunho parcial. PUT substitui todos os campos editáveis: omissão limpa campos/defaults.
         Tempo RFC3339 com offset UTC; saída em Z. null limpa opcionais; strings vazias permitidas no draft. Agenda/local/categoria/capacidade/visibilidade
-        imutáveis após publicação.'
+        imutáveis após publicação pelo PUT; data e local mudam por /reschedule.'
     Experience:
       type: object
       additionalProperties: false
@@ -5072,7 +5939,7 @@ components:
               type: string
               description: 'Códigos estáveis: invalid_request, invalid_credential, unauthorized, account_restricted,
                 reauthentication_required, identity_conflict, last_identity, handle_unavailable, onboarding_already_completed,
-                session_limit, rate_limited, provider_unavailable, temporarily_unavailable, payload_too_large, onboarding_required, experience_invalid, invalid_transition, protected_attributes, version_conflict, precondition_required, idempotency_conflict, draft_limit, publishing_restricted, media_invalid, media_not_ready, upload_not_pending, upload_expired, media_unavailable.'
+                session_limit, rate_limited, provider_unavailable, temporarily_unavailable, payload_too_large, onboarding_required, experience_invalid, invalid_transition, protected_attributes, version_conflict, precondition_required, idempotency_conflict, draft_limit, publishing_restricted, media_invalid, media_not_ready, upload_not_pending, upload_expired, media_unavailable, party_seats_exceeded, guest_list_limit, moment_in_use, reply_deadline_passed, guest_already_linked.'
             message:
               type: string
             request_id:
@@ -6911,6 +7778,918 @@ components:
       - next_cursor
       - as_of
       - valid_until
+    TeamMember:
+      type: object
+      additionalProperties: false
+      required:
+      - user_id
+      - role
+      - state
+      - version
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum:
+          - HOST
+          - MANAGER
+          - DOOR
+          - VIEWER
+        state:
+          type: string
+          enum:
+          - INVITED
+          - ACTIVE
+          - DECLINED
+          - REMOVED
+        version:
+          type: integer
+          minimum: 1
+    TeamInput:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        handle:
+          type: string
+          minLength: 3
+          maxLength: 31
+        role:
+          type: string
+          enum:
+          - HOST
+          - MANAGER
+          - DOOR
+          - VIEWER
+      description: Exatamente um entre user_id e handle.
+    TeamRoleInput:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      properties:
+        role:
+          type: string
+          enum:
+          - HOST
+          - MANAGER
+          - DOOR
+          - VIEWER
+    TeamList:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      - items
+      properties:
+        role:
+          type: string
+          enum:
+          - OWNER
+          - HOST
+          - MANAGER
+          - DOOR
+          - VIEWER
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - user_id
+            - role
+            - state
+            - version
+            - updated_at
+            - display_name
+            - handle
+            properties:
+              user_id:
+                type: string
+                format: uuid
+              role:
+                type: string
+                enum:
+                - HOST
+                - MANAGER
+                - DOOR
+                - VIEWER
+              state:
+                type: string
+                enum:
+                - INVITED
+                - ACTIVE
+              version:
+                type: integer
+                minimum: 1
+              updated_at:
+                type: string
+                format: date-time
+              display_name:
+                type: string
+              handle:
+                type: string
+                nullable: true
+    MyTeams:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - experience_id
+            - title
+            - status
+            - starts_at
+            - timezone
+            - role
+            - state
+            - version
+            properties:
+              experience_id:
+                type: string
+                format: uuid
+              title:
+                type: string
+                maxLength: 120
+              status:
+                type: string
+                enum:
+                - DRAFT
+                - PUBLISHED
+                - CANCELLED
+              starts_at:
+                type: string
+                format: date-time
+                nullable: true
+              timezone:
+                type: string
+                maxLength: 100
+                nullable: true
+              role:
+                type: string
+                enum:
+                - HOST
+                - MANAGER
+                - DOOR
+                - VIEWER
+              state:
+                type: string
+                enum:
+                - INVITED
+                - ACTIVE
+              version:
+                type: integer
+                minimum: 1
+          maxItems: 100
+    MomentInput:
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        position:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        ends_at:
+          type: string
+          format: date-time
+          nullable: true
+        timezone:
+          type: string
+          maxLength: 100
+          nullable: true
+        venue_name:
+          type: string
+          maxLength: 160
+        address:
+          type: string
+          maxLength: 300
+        location:
+          type: object
+          additionalProperties: false
+          required:
+          - latitude
+          - longitude
+          properties:
+            latitude:
+              type: number
+              format: double
+              minimum: -90
+              maximum: 90
+            longitude:
+              type: number
+              format: double
+              minimum: -180
+              maximum: 180
+          nullable: true
+      description: 'Substituição completa. No momento principal só title e position são aceitos: data e local são sempre os da Experience. starts_at exige timezone; ends_at exige starts_at. Instantes em UTC.'
+    Moment:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - main
+      - version
+      - title
+      - position
+      - starts_at
+      - ends_at
+      - timezone
+      - venue_name
+      - address
+      - location
+      properties:
+        id:
+          type: string
+          format: uuid
+        main:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        position:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        ends_at:
+          type: string
+          format: date-time
+          nullable: true
+        timezone:
+          type: string
+          maxLength: 100
+          nullable: true
+        venue_name:
+          type: string
+          maxLength: 160
+        address:
+          type: string
+          maxLength: 300
+        location:
+          type: object
+          additionalProperties: false
+          required:
+          - latitude
+          - longitude
+          properties:
+            latitude:
+              type: number
+              format: double
+              minimum: -90
+              maximum: 90
+            longitude:
+              type: number
+              format: double
+              minimum: -180
+              maximum: 180
+          nullable: true
+    MomentList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Moment'
+          maxItems: 20
+    GuestInput:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Somente ao atualizar, para manter a pessoa e suas respostas.'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        age_group:
+          type: string
+          enum:
+          - ADULT
+          - CHILD
+          default: ADULT
+    PartyInput:
+      type: object
+      additionalProperties: false
+      required:
+      - guests
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 'Padrão: nome da primeira pessoa.'
+        group_label:
+          type: string
+          maxLength: 60
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: 'Padrão: quantidade de pessoas. Lugares além das pessoas são acompanhantes a informar.'
+        contact_phone:
+          type: string
+          maxLength: 40
+          nullable: true
+        contact_email:
+          type: string
+          maxLength: 254
+          nullable: true
+        respond_by:
+          type: string
+          format: date-time
+          nullable: true
+        moment_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 20
+          description: 'Padrão: momento principal.'
+        guests:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuestInput'
+          minItems: 1
+          maxItems: 50
+      description: 'Substituição completa no PUT: quem não vier na lista sai do convite. Telefone sem código do país é interpretado como brasileiro e guardado em E.164.'
+    GuestAnswer:
+      type: object
+      additionalProperties: false
+      required:
+      - moment_id
+      - answer
+      - reconfirm
+      - answered_by
+      - answered_at
+      properties:
+        moment_id:
+          type: string
+          format: uuid
+        answer:
+          type: string
+          enum:
+          - GOING
+          - MAYBE
+          - DECLINED
+        reconfirm:
+          type: boolean
+        answered_by:
+          type: string
+          enum:
+          - GUEST
+          - TEAM
+        answered_at:
+          type: string
+          format: date-time
+    Party:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - label
+      - group_label
+      - seats
+      - contact_phone
+      - contact_email
+      - respond_by
+      - last_reply_at
+      - version
+      - moment_ids
+      - guests
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          maxLength: 120
+        group_label:
+          type: string
+          maxLength: 60
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 50
+        contact_phone:
+          type: string
+          nullable: true
+        contact_email:
+          type: string
+          nullable: true
+        respond_by:
+          type: string
+          format: date-time
+          nullable: true
+        last_reply_at:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+          minimum: 1
+        moment_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        guests:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - name
+            - age_group
+            - added_by
+            - linked
+            - replies
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+                maxLength: 120
+              age_group:
+                type: string
+                enum:
+                - ADULT
+                - CHILD
+              added_by:
+                type: string
+                enum:
+                - TEAM
+                - GUEST
+              linked:
+                type: boolean
+              replies:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GuestAnswer'
+      description: Contatos sempre null para DOOR e VIEWER. Momento sem resposta não aparece em replies.
+    PartyPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - next_cursor
+      - as_of
+      - valid_until
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Party'
+          maxItems: 50
+        next_cursor:
+          type: string
+          nullable: true
+        as_of:
+          type: string
+          format: date-time
+        valid_until:
+          type: string
+          format: date-time
+    GuestListSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      - parties
+      - seats
+      - guests
+      - children
+      - groups
+      - capacity
+      - occupied
+      - moments
+      properties:
+        role:
+          type: string
+          enum:
+          - OWNER
+          - HOST
+          - MANAGER
+          - DOOR
+          - VIEWER
+        parties:
+          type: integer
+          minimum: 0
+        seats:
+          type: integer
+          minimum: 0
+        guests:
+          type: integer
+          minimum: 0
+        children:
+          type: integer
+          minimum: 0
+        groups:
+          type: array
+          items:
+            type: string
+            maxLength: 60
+        capacity:
+          type: integer
+          minimum: 1
+          nullable: true
+        occupied:
+          type: integer
+          minimum: 0
+          description: 'Lugares ocupados no momento principal, com e sem conta, sem contar ninguém duas vezes.'
+        moments:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - moment_id
+            - title
+            - main
+            - invited
+            - going
+            - maybe
+            - declined
+            - pending
+            - reconfirm
+            properties:
+              moment_id:
+                type: string
+                format: uuid
+              title:
+                type: string
+                maxLength: 120
+              main:
+                type: boolean
+              invited:
+                type: integer
+                minimum: 0
+              going:
+                type: integer
+                minimum: 0
+              maybe:
+                type: integer
+                minimum: 0
+              declined:
+                type: integer
+                minimum: 0
+              pending:
+                type: integer
+                minimum: 0
+              reconfirm:
+                type: integer
+                minimum: 0
+    GuestAnswerInput:
+      type: object
+      additionalProperties: false
+      required:
+      - moment_id
+      - answer
+      properties:
+        moment_id:
+          type: string
+          format: uuid
+        answer:
+          type: string
+          enum:
+          - GOING
+          - MAYBE
+          - DECLINED
+    GuestReplyInput:
+      type: object
+      additionalProperties: false
+      properties:
+        guests:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - answers
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+                minLength: 1
+                maxLength: 120
+                description: 'Pelo link, só altera acompanhante informado pelo próprio convite.'
+              answers:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GuestAnswerInput'
+                maxItems: 20
+          maxItems: 50
+        companions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - name
+            - answers
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 120
+              age_group:
+                type: string
+                enum:
+                - ADULT
+                - CHILD
+                default: ADULT
+              answers:
+                type: array
+                items:
+                  $ref: '#/components/schemas/GuestAnswerInput'
+                minItems: 1
+                maxItems: 20
+          maxItems: 50
+      description: 'Ao menos uma pessoa. Parcial: quem não vier mantém a resposta. Lugares liberados na mesma requisição já valem para ela.'
+    GuestInvite:
+      type: object
+      additionalProperties: false
+      required:
+      - experience_id
+      - title
+      - description
+      - status
+      - host_name
+      - label
+      - seats
+      - open_seats
+      - respond_by
+      - can_reply
+      - moments
+      - guests
+      - as_of
+      properties:
+        experience_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 5000
+        status:
+          type: string
+          enum:
+          - PUBLISHED
+          - CANCELLED
+        host_name:
+          type: string
+        label:
+          type: string
+          maxLength: 120
+        seats:
+          type: integer
+          minimum: 1
+          maximum: 50
+        open_seats:
+          type: integer
+          minimum: 0
+          maximum: 50
+        respond_by:
+          type: string
+          format: date-time
+          nullable: true
+        can_reply:
+          type: boolean
+        moments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Moment'
+        guests:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - name
+            - age_group
+            - can_edit_name
+            - linked
+            - replies
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+                maxLength: 120
+              age_group:
+                type: string
+                enum:
+                - ADULT
+                - CHILD
+              can_edit_name:
+                type: boolean
+              linked:
+                type: boolean
+              replies:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                  - moment_id
+                  - answer
+                  - reconfirm
+                  properties:
+                    moment_id:
+                      type: string
+                      format: uuid
+                    answer:
+                      type: string
+                      enum:
+                      - GOING
+                      - MAYBE
+                      - DECLINED
+                    reconfirm:
+                      type: boolean
+        as_of:
+          type: string
+          format: date-time
+      description: 'Somente este convite. Se cancelado, sem locais nem nomes.'
+    GuestClaimInput:
+      type: object
+      additionalProperties: false
+      required:
+      - guest_id
+      properties:
+        guest_id:
+          type: string
+          format: uuid
+    GuestInviteLink:
+      type: object
+      additionalProperties: false
+      required:
+      - party_id
+      - token
+      properties:
+        party_id:
+          type: string
+          format: uuid
+        token:
+          type: string
+          pattern: '^fi_[A-Za-z0-9_-]{64}$'
+      description: 'Credencial ao portador. Não registrar em log; em página web, usar no fragmento da URL.'
+    ListRemoval:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - removed
+      properties:
+        id:
+          type: string
+          format: uuid
+        removed:
+          type: boolean
+    ExperienceRescheduleInput:
+      type: object
+      additionalProperties: false
+      required:
+      - starts_at
+      - ends_at
+      - timezone
+      - venue_name
+      - address
+      - location
+      properties:
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        ends_at:
+          type: string
+          format: date-time
+          nullable: true
+        timezone:
+          type: string
+          maxLength: 100
+          nullable: true
+        venue_name:
+          type: string
+          maxLength: 160
+        address:
+          type: string
+          maxLength: 300
+        location:
+          type: object
+          additionalProperties: false
+          required:
+          - latitude
+          - longitude
+          properties:
+            latitude:
+              type: number
+              format: double
+              minimum: -90
+              maximum: 90
+            longitude:
+              type: number
+              format: double
+              minimum: -180
+              maximum: 180
+          nullable: true
+        ask_reconfirmation:
+          type: boolean
+          default: false
+      description: 'Todos os campos são obrigatórios; null significa a definir, permitido somente em PRIVATE.'
+    ExperienceChanges:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - version
+            - changed_at
+            - schedule_changed
+            - place_changed
+            - reconfirmation
+            - previous_starts_at
+            - previous_ends_at
+            - previous_timezone
+            - previous_venue_name
+            properties:
+              version:
+                type: integer
+                minimum: 1
+              changed_at:
+                type: string
+                format: date-time
+              schedule_changed:
+                type: boolean
+              place_changed:
+                type: boolean
+              reconfirmation:
+                type: boolean
+              previous_starts_at:
+                type: string
+                format: date-time
+                nullable: true
+              previous_ends_at:
+                type: string
+                format: date-time
+                nullable: true
+              previous_timezone:
+                type: string
+                maxLength: 100
+                nullable: true
+              previous_venue_name:
+                type: string
+                maxLength: 160
+          maxItems: 20
     ParticipationModerationInput:
       type: object
       additionalProperties: false

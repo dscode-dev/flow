@@ -10,4 +10,6 @@ PR-02.A: [Experiences backend e operação de capas](experiences.md), [contrato 
 
 PR-06: [Participação, convites, Minha Agenda e check-in](participation.md), [ADR0011](../decisions/0011-participation-capacity-checkin.md) e [relatório](../architecture/pr-06-completion-report.md).
 
+ADR0015: [Lista de convidados, momentos e equipe](guest-list.md) e [decisão](../decisions/0015-guest-list-moments-team.md).
+
 PR-07: [Social](social.md), [ADR0012](../decisions/0012-social-publication-graph-media.md) e [relatório](../architecture/pr-07-completion-report.md).

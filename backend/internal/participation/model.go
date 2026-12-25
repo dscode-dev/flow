@@ -26,6 +26,11 @@ var (
 	ErrPrivate      = &identity.Failure{Code: "private_invitation_required", Status: 409}
 	ErrCode         = &identity.Failure{Code: "checkin_code_invalid", Status: 422}
 	ErrCodeExpired  = &identity.Failure{Code: "checkin_code_expired", Status: 409}
+	ErrSeats        = &identity.Failure{Code: "party_seats_exceeded", Status: 409}
+	ErrListLimit    = &identity.Failure{Code: "guest_list_limit", Status: 409}
+	ErrMoment       = &identity.Failure{Code: "moment_in_use", Status: 409}
+	ErrDeadline     = &identity.Failure{Code: "reply_deadline_passed", Status: 409}
+	ErrClaimed      = &identity.Failure{Code: "guest_already_linked", Status: 409}
 	ErrReplay       = &identity.Failure{Code: "checkin_code_used", Status: 409}
 )
 

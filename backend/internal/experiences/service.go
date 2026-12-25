@@ -169,6 +169,11 @@ func protectedEqual(a, b Input) bool {
 // mutate serializes owner/session eligibility, version and domain invariants.
 // Requests from another owner receive 404 before version/state are examined.
 func (s *Service) mutate(ctx context.Context, session *identity.Session, eid string, version int64, action, requestID string, fn func(context.Context, pgx.Tx, *dbgen.Queries, *record) (bool, error)) (Experience, error) {
+	return s.mutateAs(ctx, session, eid, version, action, requestID, false, fn)
+}
+
+// mutateAs also accepts co-hosts when the operation explicitly allows them.
+func (s *Service) mutateAs(ctx context.Context, session *identity.Session, eid string, version int64, action, requestID string, hosts bool, fn func(context.Context, pgx.Tx, *dbgen.Queries, *record) (bool, error)) (Experience, error) {
 	var out Experience
 	if !id(eid).Valid {
 		return out, ErrInvalid
@@ -188,7 +193,13 @@ func (s *Service) mutate(ctx context.Context, session *identity.Session, eid str
 			return e
 		}
 		if r.CreatorUserID != session.UserID {
-			return identity.ErrNotFound
+			role, e := q.ParticipationRole(ctx, dbgen.ParticipationRoleParams{ExperienceID: id(eid), Viewer: id(session.UserID)})
+			if e != nil {
+				return e
+			}
+			if !hosts || role != "HOST" || r.ModerationStatus != "VISIBLE" {
+				return identity.ErrNotFound
+			}
 		}
 		if r.Version != version {
 			return ErrVersion
@@ -231,7 +242,7 @@ func (s *Service) Update(ctx context.Context, session *identity.Session, eid str
 			if !protectedEqual(r.Input, in) {
 				return false, ErrProtected
 			}
-			if r.EndsAt == nil || !r.EndsAt.After(time.Now()) {
+			if ended(r.Experience, time.Now()) {
 				return false, ErrTransition
 			}
 			candidate := r.Experience
@@ -253,6 +264,93 @@ func (s *Service) Update(ctx context.Context, session *identity.Session, eid str
 		r.Input = in
 		return true, nil
 	})
+}
+
+// ended is false while the date is still to be decided.
+func ended(e Experience, now time.Time) bool { return e.EndsAt != nil && !e.EndsAt.After(now) }
+
+// Reschedule is the only way to move a published Experience. PUT keeps refusing
+// these attributes, so a change of plans is always an explicit, recorded intent.
+func (s *Service) Reschedule(ctx context.Context, session *identity.Session, eid string, version int64, in RescheduleInput, requestID string) (Experience, error) {
+	return s.mutateAs(ctx, session, eid, version, "experience.rescheduled", requestID, true, func(ctx context.Context, _ pgx.Tx, q *dbgen.Queries, r *record) (bool, error) {
+		if r.Status != "PUBLISHED" || ended(r.Experience, time.Now()) {
+			return false, ErrTransition
+		}
+		if r.ModerationStatus != "VISIBLE" {
+			return false, ErrPublishing
+		}
+		next := r.Experience
+		next.StartsAt, next.EndsAt, next.Timezone = in.StartsAt, in.EndsAt, in.Timezone
+		next.Location, next.VenueName, next.Address = in.Location, in.VenueName, in.Address
+		var e error
+		if next.Input, e = normalized(next.Input); e != nil {
+			return false, e
+		}
+		if !publishable(next, time.Now()) {
+			return false, ErrValidation
+		}
+		differs := func(a, b any) bool {
+			x, _ := json.Marshal(a)
+			y, _ := json.Marshal(b)
+			return !bytes.Equal(x, y)
+		}
+		schedule := differs([]any{r.StartsAt, r.EndsAt, r.Timezone}, []any{next.StartsAt, next.EndsAt, next.Timezone})
+		place := differs([]any{r.Location, r.VenueName, r.Address}, []any{next.Location, next.VenueName, next.Address})
+		if !schedule && !place {
+			return false, nil
+		}
+		change := dbgen.InsertExperienceChangeParams{ID: newID(), ExperienceID: id(eid), ActorUserID: id(session.UserID), Version: r.Version + 1, ScheduleChanged: schedule, PlaceChanged: place, Reconfirmation: in.AskReconfirmation, PreviousVenueName: r.VenueName}
+		if r.StartsAt != nil {
+			change.PreviousStartsAt = ts(*r.StartsAt)
+		}
+		if r.EndsAt != nil {
+			change.PreviousEndsAt = ts(*r.EndsAt)
+		}
+		if r.Timezone != nil {
+			change.PreviousTimezone = pgtype.Text{String: *r.Timezone, Valid: true}
+		}
+		if e = q.InsertExperienceChange(ctx, change); e != nil {
+			return false, e
+		}
+		if in.AskReconfirmation {
+			if e = q.AskReconfirmation(ctx, id(eid)); e != nil {
+				return false, e
+			}
+		}
+		r.Experience = next
+		return true, nil
+	})
+}
+
+// Changes is visible to whoever can currently read the Experience.
+func (s *Service) Changes(ctx context.Context, session *identity.Session, eid string) ([]Change, error) {
+	e, err := s.Get(ctx, session, eid)
+	if err != nil {
+		return nil, err
+	}
+	out := []Change{}
+	if e.DetailsRedacted {
+		return out, nil
+	}
+	rows, err := dbgen.New(s.pool).ListExperienceChanges(ctx, id(eid))
+	if err != nil {
+		return nil, err
+	}
+	instant := func(v pgtype.Timestamptz) *time.Time {
+		if !v.Valid {
+			return nil
+		}
+		t := v.Time.UTC()
+		return &t
+	}
+	for _, r := range rows {
+		c := Change{Version: r.Version, ChangedAt: r.CreatedAt.Time.UTC(), ScheduleChanged: r.ScheduleChanged, PlaceChanged: r.PlaceChanged, Reconfirmation: r.Reconfirmation, PreviousStartsAt: instant(r.PreviousStartsAt), PreviousEndsAt: instant(r.PreviousEndsAt), PreviousVenueName: r.PreviousVenueName}
+		if r.PreviousTimezone.Valid {
+			c.PreviousTimezone = &r.PreviousTimezone.String
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 func (s *Service) Transition(ctx context.Context, session *identity.Session, eid string, version int64, target, requestID string) (Experience, error) {
 	actions := map[string]string{"PUBLISHED": "experience.published", "CANCELLED": "experience.cancelled", "ARCHIVED": "experience.archived"}
@@ -290,12 +388,12 @@ func (s *Service) Transition(ctx context.Context, session *identity.Session, eid
 			}
 			r.PublishedAt = &now
 		case "CANCELLED":
-			if r.Status != "DRAFT" && (r.Status != "PUBLISHED" || r.EndsAt == nil || !r.EndsAt.After(now)) {
+			if r.Status != "DRAFT" && (r.Status != "PUBLISHED" || ended(r.Experience, now)) {
 				return false, ErrTransition
 			}
 			r.CancelledAt = &now
 		case "ARCHIVED":
-			if r.Status != "DRAFT" && r.Status != "CANCELLED" && (r.Status != "PUBLISHED" || r.EndsAt == nil || r.EndsAt.After(now)) {
+			if r.Status != "DRAFT" && r.Status != "CANCELLED" && (r.Status != "PUBLISHED" || !ended(r.Experience, now)) {
 				return false, ErrTransition
 			}
 			r.ArchivedAt = &now
@@ -343,7 +441,19 @@ func (s *Service) Get(ctx context.Context, session *identity.Session, eid string
 	if !allowed {
 		return Experience{}, identity.ErrNotFound
 	}
-	return presentation(r, session.UserID, time.Now()), nil
+	viewer := session.UserID
+	if r.CreatorUserID != viewer {
+		// The active team plans over the draft and keeps the full history. A draft
+		// is only readable here by someone invited to that team, to decide.
+		role, err := dbgen.New(s.pool).ParticipationRole(ctx, dbgen.ParticipationRoleParams{ExperienceID: id(eid), Viewer: id(viewer)})
+		if err != nil {
+			return Experience{}, err
+		}
+		if role != "" || r.Status == "DRAFT" {
+			viewer = r.CreatorUserID
+		}
+	}
+	return presentation(r, viewer, time.Now()), nil
 }
 func (s *Service) Cover(ctx context.Context, session *identity.Session, eid string) ([]byte, string, error) {
 	e, err := s.Get(ctx, session, eid)
@@ -375,7 +485,7 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		if e := q.CleanupExperienceRates(ctx); e != nil {
 			return e
 		}
-		for _, cleanup := range []func(context.Context) error{q.CleanupParticipationTechnical, q.CleanupParticipationCredentials, q.CleanupParticipationRates, q.CleanupParticipationAudit} {
+		for _, cleanup := range []func(context.Context) error{q.CleanupParticipationTechnical, q.CleanupParticipationCredentials, q.CleanupParticipationRates, q.CleanupParticipationAudit, q.CleanupParticipationListAudit, q.CleanupExperienceChanges} {
 			if e := cleanup(ctx); e != nil {
 				return e
 			}

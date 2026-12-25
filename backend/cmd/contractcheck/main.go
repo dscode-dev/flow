@@ -44,6 +44,11 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("JSON Schema válido: participation payload v1")
+	if err := validateSchema(filepath.Join(base, "events", "guest-list-payload.schema.json")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Println("JSON Schema válido: guest list payload v1")
 	if err := validateSchema(filepath.Join(base, "events", "social-payload.schema.json")); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

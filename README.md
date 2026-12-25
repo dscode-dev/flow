@@ -125,3 +125,5 @@ Social PR-07: [funcionalidade, API e operação](docs/features/social.md), [ADR0
 Event Space (PR-08): [matriz, contratos, moderação e operação](docs/features/event-space.md), [ADR0013](docs/decisions/0013-event-space-context-authorization.md). Validação isolada: `make event-space-test` e `make event-space-mobile-contract`.
 
 Chat contextual (PR-09): [contratos, privacidade e operação](docs/features/chat.md), [ADR0014](docs/decisions/0014-chat-persistence-realtime.md). Testes isolados: `make chat-test` e `make chat-mobile-contract`.
+
+Lista de convidados, momentos e equipe: [fluxo, regras e operação](docs/features/guest-list.md), [ADR0015](docs/decisions/0015-guest-list-moments-team.md). Somente servidor por enquanto; testes em `make experiences-test`.

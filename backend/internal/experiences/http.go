@@ -74,6 +74,19 @@ func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 		failure(w, r, ErrInvalid)
 		return false
 	}
+	// A reschedule replaces everything it names: an omitted field would silently
+	// erase the place, so the whole set is mandatory (null means undecided).
+	if _, ok := dst.(*RescheduleInput); ok {
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &fields)
+		for _, name := range []string{"starts_at", "ends_at", "timezone", "location", "venue_name", "address"} {
+			value, present := fields[name]
+			if !present || (name == "venue_name" || name == "address") && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				failure(w, r, ErrInvalid)
+				return false
+			}
+		}
+	}
 	if in, ok := dst.(*Input); ok {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(raw, &fields) != nil {
@@ -190,6 +203,30 @@ func (h *Handler) Register(r chi.Router) {
 				writeExperience(w, 200, out)
 			})
 		}
+		r.Post("/v1/experiences/{experienceId}/reschedule", func(w http.ResponseWriter, r *http.Request) {
+			v, ok := expected(w, r)
+			if !ok {
+				return
+			}
+			var body RescheduleInput
+			if !decode(w, r, &body) {
+				return
+			}
+			out, e := h.service.Reschedule(r.Context(), identityhttp.Session(r), chi.URLParam(r, "experienceId"), v, body, httpapi.RequestID(r.Context()))
+			if e != nil {
+				failure(w, r, e)
+				return
+			}
+			writeExperience(w, 200, out)
+		})
+		r.Get("/v1/experiences/{experienceId}/changes", func(w http.ResponseWriter, r *http.Request) {
+			out, e := h.service.Changes(r.Context(), identityhttp.Session(r), chi.URLParam(r, "experienceId"))
+			if e != nil {
+				failure(w, r, e)
+				return
+			}
+			respond(w, 200, map[string]any{"items": out})
+		})
 		r.Get("/v1/experiences/{experienceId}/cover", func(w http.ResponseWriter, r *http.Request) {
 			b, ct, e := h.service.Cover(r.Context(), identityhttp.Session(r), chi.URLParam(r, "experienceId"))
 			if e != nil {

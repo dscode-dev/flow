@@ -220,3 +220,21 @@ Finalidade: conversa contextual entre pessoas atualmente autorizadas no Event Sp
 | Histórico/cache/pendência/rascunho Flutter | Memória por conta/espaço, conexão atual revalidada; nenhuma fila em disco | Histórico apagado em saída/background/perda de conexão/autoridade. Pendências/rascunhos próprios em RAM para reconciliar; logout/troca de conta/revogação apagam tudo. Bytes já obtidos externamente não podem ser recolhidos |
 
 Tokens ficam em cabeçalho/memória do transporte, sem query/log. Revogação periódica tem latência e operações já em trânsito; não declarar instantaneidade. Política de backup, direitos de exportação/eliminação de conta/Experience, base legal, menores e retenção legal continuam dependentes de governança antes de produção. Não há DM, mídia/voz, E2EE, P2P, push ou analytics de presença neste ciclo.
+
+## Complemento ADR0015 — lista de convidados, momentos e equipe
+
+Primeiro tratamento de dados de pessoas **sem conta**, informados por terceiros. Sem importação de agenda telefônica, novo fornecedor ou envio automático.
+
+| Dado / finalidade | Retenção e destinatário | Autorização e minimização |
+| --- | --- | --- |
+| Convidado: nome e faixa ADULT/CHILD | Enquanto o convite existir; remover convite ou pessoa apaga na hora | Equipe do evento e quem tem o link daquele convite. Sem idade, documento, endereço ou saúde; restrição alimentar fora desta etapa |
+| Contato do convite (telefone/e-mail opcionais) | Igual ao convite | Só criador, HOST e MANAGER; nunca no link, evento, auditoria ou log. Flow não envia mensagem para ele |
+| Resposta por momento | Igual ao convite | Equipe e o próprio convite; origem GUEST/TEAM para distinguir quem registrou |
+| Link do convite | Derivado, não gravado; vale até ser trocado ou o convite removido | Ao portador, no cabeçalho `Invite-Token`. Repassar o link dá acesso àquele convite, e só a ele |
+| Vínculo convidado–conta | Enquanto o convite existir | Feito pela própria pessoa. A equipe vê que há conta vinculada, não qual, pela lista |
+| Equipe | Relação por evento; estado REMOVED preservado | Nome/handle públicos visíveis à equipe ativa |
+| Mudanças de data/local | 180 dias | Quem pode ler o evento; sem repetir o endereço anterior |
+| Auditoria da lista | 180 dias | IDs, versão e estado; sem nome, contato ou conteúdo da resposta |
+| Recibos de idempotência | 24h | **Podem conter nomes e contato do convite**; removê-lo não apaga recibos já gravados antes desse prazo. Tratar como dado restrito |
+
+Pendências de Produto/Privacidade antes de produção: base legal e aviso ao convidado na página do convite; prazo para apagar a lista após o evento; canal para o próprio convidado pedir exclusão; regra para dados de crianças informados por responsáveis.

@@ -93,6 +93,21 @@ type ExperiencesCategory struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type ExperiencesChange struct {
+	ID                pgtype.UUID
+	ExperienceID      pgtype.UUID
+	ActorUserID       pgtype.UUID
+	Version           int64
+	ScheduleChanged   bool
+	PlaceChanged      bool
+	Reconfirmation    bool
+	PreviousStartsAt  pgtype.Timestamptz
+	PreviousEndsAt    pgtype.Timestamptz
+	PreviousTimezone  pgtype.Text
+	PreviousVenueName string
+	CreatedAt         pgtype.Timestamptz
+}
+
 type ExperiencesDiscovery struct {
 	ID               pgtype.UUID
 	CreatorUserID    pgtype.UUID
@@ -448,6 +463,19 @@ type ParticipationCheckinCredential struct {
 	UsedAt       pgtype.Timestamptz
 }
 
+type ParticipationGuest struct {
+	ID           pgtype.UUID
+	PartyID      pgtype.UUID
+	ExperienceID pgtype.UUID
+	Name         string
+	AgeGroup     string
+	AddedBy      string
+	UserID       pgtype.UUID
+	Version      int64
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
 type ParticipationIdempotency struct {
 	ActorUserID pgtype.UUID
 	Key         pgtype.UUID
@@ -469,6 +497,19 @@ type ParticipationInvitation struct {
 	Version       int64
 }
 
+type ParticipationListAudit struct {
+	ID              pgtype.UUID
+	ExperienceID    pgtype.UUID
+	ActorKind       string
+	ActorUserID     pgtype.UUID
+	ResourceID      pgtype.UUID
+	Action          string
+	ResourceVersion int64
+	State           string
+	RequestID       string
+	CreatedAt       pgtype.Timestamptz
+}
+
 type ParticipationMember struct {
 	ID           pgtype.UUID
 	ExperienceID pgtype.UUID
@@ -481,16 +522,77 @@ type ParticipationMember struct {
 	UpdatedAt    pgtype.Timestamptz
 }
 
+type ParticipationMoment struct {
+	ID           pgtype.UUID
+	ExperienceID pgtype.UUID
+	Main         bool
+	Title        string
+	Position     int32
+	StartsAt     pgtype.Timestamptz
+	EndsAt       pgtype.Timestamptz
+	Timezone     pgtype.Text
+	VenueName    string
+	Address      string
+	Point        interface{}
+	Version      int64
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type ParticipationParty struct {
+	ID           pgtype.UUID
+	ExperienceID pgtype.UUID
+	Label        string
+	GroupLabel   string
+	Seats        int32
+	ContactPhone pgtype.Text
+	ContactEmail pgtype.Text
+	RespondBy    pgtype.Timestamptz
+	LinkVersion  int32
+	LastReplyAt  pgtype.Timestamptz
+	Version      int64
+	CreatedBy    pgtype.UUID
+	CreatedAt    pgtype.Timestamptz
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type ParticipationPartyMoment struct {
+	PartyID      pgtype.UUID
+	MomentID     pgtype.UUID
+	ExperienceID pgtype.UUID
+}
+
 type ParticipationRateLimit struct {
 	UserID      pgtype.UUID
 	WindowStart pgtype.Timestamptz
 	Count       int32
 }
 
+type ParticipationReply struct {
+	GuestID    pgtype.UUID
+	PartyID    pgtype.UUID
+	MomentID   pgtype.UUID
+	Answer     string
+	Reconfirm  bool
+	AnsweredBy string
+	AnsweredAt pgtype.Timestamptz
+}
+
 type ParticipationSetting struct {
 	ExperienceID pgtype.UUID
 	Mode         string
 	Version      int64
+	UpdatedAt    pgtype.Timestamptz
+}
+
+type ParticipationTeam struct {
+	ExperienceID pgtype.UUID
+	UserID       pgtype.UUID
+	Role         string
+	State        string
+	InvitedBy    pgtype.UUID
+	Version      int64
+	CreatedAt    pgtype.Timestamptz
 	UpdatedAt    pgtype.Timestamptz
 }
 

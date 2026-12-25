@@ -12,7 +12,9 @@ import (
 
 type Querier interface {
 	ActiveUserSessionIDs(ctx context.Context, userID pgtype.UUID) ([]string, error)
+	AddPartyMoment(ctx context.Context, arg AddPartyMomentParams) error
 	AppendOutbox(ctx context.Context, arg AppendOutboxParams) error
+	AskReconfirmation(ctx context.Context, experienceID pgtype.UUID) error
 	AttemptIdentityChallenge(ctx context.Context, arg AttemptIdentityChallengeParams) error
 	CanAccessParticipationExperience(ctx context.Context, arg CanAccessParticipationExperienceParams) (bool, error)
 	ChatChange(ctx context.Context, arg ChatChangeParams) error
@@ -35,6 +37,7 @@ type Querier interface {
 	ChatUserConnections(ctx context.Context, userID pgtype.UUID) (int32, error)
 	ClaimFlowAsset(ctx context.Context, leaseID pgtype.UUID) (MediaFlowAsset, error)
 	CleanupExperienceAudit(ctx context.Context) error
+	CleanupExperienceChanges(ctx context.Context) error
 	CleanupExperienceRates(ctx context.Context) error
 	CleanupExperienceTechnical(ctx context.Context) error
 	CleanupFlowAudit(ctx context.Context) error
@@ -43,19 +46,27 @@ type Querier interface {
 	CleanupMediaTombstones(ctx context.Context) error
 	CleanupParticipationAudit(ctx context.Context) error
 	CleanupParticipationCredentials(ctx context.Context) error
+	CleanupParticipationListAudit(ctx context.Context) error
 	CleanupParticipationRates(ctx context.Context) error
 	CleanupParticipationTechnical(ctx context.Context) error
 	CompleteIdentityOnboarding(ctx context.Context, arg CompleteIdentityOnboardingParams) error
+	// Keeps the linked guest's main answer equal to a confirmed participation.
+	ConfirmLinkedGuestReply(ctx context.Context, arg ConfirmLinkedGuestReplyParams) error
 	ConsumeCheckinCredential(ctx context.Context, id pgtype.UUID) error
 	ConsumeIdentityChallenge(ctx context.Context, id pgtype.UUID) error
 	ConsumeRefreshCredential(ctx context.Context, id pgtype.UUID) error
 	CountActiveSessions(ctx context.Context, userID pgtype.UUID) (int64, error)
+	CountExperienceGuests(ctx context.Context, experienceID pgtype.UUID) (int64, error)
+	CountTeam(ctx context.Context, experienceID pgtype.UUID) (int64, error)
 	CreateIdentityProfile(ctx context.Context, userID pgtype.UUID) error
 	CreateIdentityUser(ctx context.Context, id pgtype.UUID) error
 	DeleteExpiredExperienceKey(ctx context.Context, arg DeleteExpiredExperienceKeyParams) error
 	DeleteFlowAsset(ctx context.Context, id pgtype.UUID) error
 	DeleteFlowTombstones(ctx context.Context) error
+	DeleteGuest(ctx context.Context, id pgtype.UUID) error
 	DeleteMediaUpload(ctx context.Context, id pgtype.UUID) error
+	DeleteMoment(ctx context.Context, arg DeleteMomentParams) error
+	DeleteParty(ctx context.Context, id pgtype.UUID) error
 	DiscoverExperiences(ctx context.Context, arg DiscoverExperiencesParams) ([][]byte, error)
 	EnabledExperienceCategory(ctx context.Context, id string) (string, error)
 	ExperienceDraftCount(ctx context.Context, creatorUserID pgtype.UUID) (int64, error)
@@ -80,10 +91,15 @@ type Querier interface {
 	GetExperience(ctx context.Context, id pgtype.UUID) ([]byte, error)
 	GetFlowAsset(ctx context.Context, id pgtype.UUID) (MediaFlowAsset, error)
 	GetFlowPresentation(ctx context.Context, experienceID pgtype.UUID) (ExperiencesFlowPresentation, error)
+	GetLinkedGuest(ctx context.Context, arg GetLinkedGuestParams) (ParticipationGuest, error)
 	GetMediaUpload(ctx context.Context, id pgtype.UUID) (MediaUpload, error)
 	GetParticipationCheckin(ctx context.Context, arg GetParticipationCheckinParams) (ParticipationCheckin, error)
 	GetParticipationInvitation(ctx context.Context, arg GetParticipationInvitationParams) (ParticipationInvitation, error)
 	GetParticipationMember(ctx context.Context, arg GetParticipationMemberParams) (ParticipationMember, error)
+	GetParty(ctx context.Context, id pgtype.UUID) (ParticipationParty, error)
+	GetTeamMember(ctx context.Context, arg GetTeamMemberParams) (ParticipationTeam, error)
+	GuestListSummary(ctx context.Context, experienceID pgtype.UUID) ([]byte, error)
+	GuestMainAnswer(ctx context.Context, guestID pgtype.UUID) (string, error)
 	// NOT MATERIALIZED allows each bounded branch to use the existing agenda,
 	// category, GiST and partial recency indexes. One snapshot/round trip, no N+1.
 	HomeCandidates(ctx context.Context, arg HomeCandidatesParams) ([]HomeCandidatesRow, error)
@@ -94,28 +110,41 @@ type Querier interface {
 	InsertAccessCredential(ctx context.Context, arg InsertAccessCredentialParams) error
 	InsertExperience(ctx context.Context, arg InsertExperienceParams) error
 	InsertExperienceAudit(ctx context.Context, arg InsertExperienceAuditParams) error
+	InsertExperienceChange(ctx context.Context, arg InsertExperienceChangeParams) error
 	InsertExperienceIdempotency(ctx context.Context, arg InsertExperienceIdempotencyParams) error
 	InsertFlowAsset(ctx context.Context, arg InsertFlowAssetParams) error
 	InsertFlowAudit(ctx context.Context, arg InsertFlowAuditParams) error
+	InsertGuest(ctx context.Context, arg InsertGuestParams) (ParticipationGuest, error)
 	InsertIdentityAudit(ctx context.Context, arg InsertIdentityAuditParams) error
 	InsertIdentityChallenge(ctx context.Context, arg InsertIdentityChallengeParams) error
 	InsertIdentityDevice(ctx context.Context, arg InsertIdentityDeviceParams) error
 	InsertIdentitySession(ctx context.Context, arg InsertIdentitySessionParams) error
+	InsertListAudit(ctx context.Context, arg InsertListAuditParams) error
 	InsertMediaAudit(ctx context.Context, arg InsertMediaAuditParams) error
 	InsertMediaUpload(ctx context.Context, arg InsertMediaUploadParams) error
+	InsertMoment(ctx context.Context, arg InsertMomentParams) (InsertMomentRow, error)
 	InsertParticipationAudit(ctx context.Context, arg InsertParticipationAuditParams) error
+	InsertParty(ctx context.Context, arg InsertPartyParams) (ParticipationParty, error)
 	InsertProviderIdentity(ctx context.Context, arg InsertProviderIdentityParams) error
 	InsertRefreshCredential(ctx context.Context, arg InsertRefreshCredentialParams) error
 	InsertSocialAsset(ctx context.Context, arg InsertSocialAssetParams) error
 	IsReservedHandle(ctx context.Context, handle string) (bool, error)
+	KeepPartyMoments(ctx context.Context, arg KeepPartyMomentsParams) error
 	LastPhoneChallengeAt(ctx context.Context, subjectRef pgtype.Text) (pgtype.Timestamptz, error)
+	LinkGuest(ctx context.Context, arg LinkGuestParams) error
 	ListExperienceCategories(ctx context.Context) ([]ListExperienceCategoriesRow, error)
+	ListExperienceChanges(ctx context.Context, experienceID pgtype.UUID) ([]ExperiencesChange, error)
 	ListFlows(ctx context.Context, arg ListFlowsParams) ([]ListFlowsRow, error)
 	ListIdentitySessions(ctx context.Context, userID pgtype.UUID) ([]ListIdentitySessionsRow, error)
+	ListMoments(ctx context.Context, arg ListMomentsParams) ([][]byte, error)
+	ListMyTeams(ctx context.Context, viewer pgtype.UUID) ([][]byte, error)
 	ListOwnExperiences(ctx context.Context, arg ListOwnExperiencesParams) ([][]byte, error)
 	ListParticipationAgenda(ctx context.Context, arg ListParticipationAgendaParams) ([][]byte, error)
 	ListParticipationInvitations(ctx context.Context, arg ListParticipationInvitationsParams) ([][]byte, error)
 	ListParticipationMembers(ctx context.Context, arg ListParticipationMembersParams) ([][]byte, error)
+	ListParties(ctx context.Context, arg ListPartiesParams) ([][]byte, error)
+	ListPartyGuests(ctx context.Context, partyID pgtype.UUID) ([]ParticipationGuest, error)
+	ListTeam(ctx context.Context, experienceID pgtype.UUID) ([][]byte, error)
 	ListUserIdentities(ctx context.Context, userID pgtype.UUID) ([]ListUserIdentitiesRow, error)
 	LockExperience(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	LockFlowAsset(ctx context.Context, id pgtype.UUID) (MediaFlowAsset, error)
@@ -129,11 +158,14 @@ type Querier interface {
 	MediaIsBound(ctx context.Context, mediaID pgtype.UUID) (bool, error)
 	MediaStagingCleaned(ctx context.Context, id pgtype.UUID) error
 	MediaUploadRate(ctx context.Context, ownerUserID pgtype.UUID) (int32, error)
+	MomentIsOnlyOneOfSomeParty(ctx context.Context, momentID pgtype.UUID) (bool, error)
 	ParticipationContext(ctx context.Context, arg ParticipationContextParams) (ParticipationContextRow, error)
 	ParticipationCredentialSessionActive(ctx context.Context, id pgtype.UUID) (bool, error)
 	ParticipationIdempotency(ctx context.Context, arg ParticipationIdempotencyParams) (ParticipationIdempotencyRow, error)
 	ParticipationPublicPerson(ctx context.Context, id pgtype.UUID) (ParticipationPublicPersonRow, error)
 	ParticipationRate(ctx context.Context, userID pgtype.UUID) (int32, error)
+	// Guest list, moments and team (ADR 0015).
+	ParticipationRole(ctx context.Context, arg ParticipationRoleParams) (string, error)
 	ParticipationTargetActive(ctx context.Context, id pgtype.UUID) (bool, error)
 	PruneIdentityAccess(ctx context.Context) (int64, error)
 	PruneIdentityAudit(ctx context.Context) (int64, error)
@@ -155,10 +187,12 @@ type Querier interface {
 	RejectMediaUpload(ctx context.Context, id pgtype.UUID) error
 	RemoveMediaBinding(ctx context.Context, experienceID pgtype.UUID) error
 	RestoreProviderIdentity(ctx context.Context, id pgtype.UUID) error
+	RevokeBlockedTeamMember(ctx context.Context, arg RevokeBlockedTeamMemberParams) error
 	RevokeCheckinCredential(ctx context.Context, arg RevokeCheckinCredentialParams) error
 	RevokeIdentitySession(ctx context.Context, arg RevokeIdentitySessionParams) (int64, error)
 	RevokeParticipationCheckin(ctx context.Context, arg RevokeParticipationCheckinParams) (ParticipationCheckin, error)
 	RevokeProviderIdentity(ctx context.Context, arg RevokeProviderIdentityParams) (int64, error)
+	RotatePartyLink(ctx context.Context, id pgtype.UUID) (ParticipationParty, error)
 	SaveCheckinCredential(ctx context.Context, arg SaveCheckinCredentialParams) error
 	SaveExperience(ctx context.Context, arg SaveExperienceParams) error
 	SaveFlowPresentation(ctx context.Context, arg SaveFlowPresentationParams) error
@@ -167,6 +201,8 @@ type Querier interface {
 	SaveParticipationInvitation(ctx context.Context, arg SaveParticipationInvitationParams) (ParticipationInvitation, error)
 	SaveParticipationMember(ctx context.Context, arg SaveParticipationMemberParams) (ParticipationMember, error)
 	SaveParticipationSettings(ctx context.Context, arg SaveParticipationSettingsParams) error
+	SaveReply(ctx context.Context, arg SaveReplyParams) error
+	SaveTeamMember(ctx context.Context, arg SaveTeamMemberParams) (ParticipationTeam, error)
 	SetChallengeDelivery(ctx context.Context, arg SetChallengeDeliveryParams) error
 	SetMediaBinding(ctx context.Context, arg SetMediaBindingParams) error
 	SocialActive(ctx context.Context, dollar_1 pgtype.UUID) (bool, error)
@@ -233,8 +269,14 @@ type Querier interface {
 	SupersedePhoneChallenges(ctx context.Context, subjectRef pgtype.Text) error
 	TouchAuthenticatedUser(ctx context.Context, id pgtype.UUID) error
 	TouchIdentitySession(ctx context.Context, id pgtype.UUID) error
+	TouchParty(ctx context.Context, id pgtype.UUID) (ParticipationParty, error)
 	UpdateExperienceCapacity(ctx context.Context, arg UpdateExperienceCapacityParams) error
+	UpdateGuest(ctx context.Context, arg UpdateGuestParams) error
+	UpdateMoment(ctx context.Context, arg UpdateMomentParams) (UpdateMomentRow, error)
 	UpdateParticipationInvitation(ctx context.Context, arg UpdateParticipationInvitationParams) (ParticipationInvitation, error)
+	UpdateParty(ctx context.Context, arg UpdatePartyParams) (ParticipationParty, error)
+	// Leaving only undoes GOING: MAYBE and DECLINED are already not attending.
+	WithdrawLinkedGuestReply(ctx context.Context, arg WithdrawLinkedGuestReplyParams) error
 }
 
 var _ Querier = (*Queries)(nil)

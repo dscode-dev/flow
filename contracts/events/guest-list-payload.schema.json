@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:flow:events:guest-list:payload:v1",
+  "title": "Guest list, moment and team fact payload v1",
+  "description": "Guests may have no account. No subject, name, contact or answer: consumers re-read the source with authorization.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["experience_id", "resource_id", "version", "state"],
+  "properties": {
+    "experience_id": {"type": "string", "format": "uuid"},
+    "resource_id": {"type": "string", "format": "uuid"},
+    "version": {"type": "integer", "minimum": 1},
+    "state": {"enum": ["INVITED", "ACTIVE", "DECLINED", "REMOVED"]}
+  }
+}

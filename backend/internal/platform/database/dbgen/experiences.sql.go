@@ -20,6 +20,15 @@ func (q *Queries) CleanupExperienceAudit(ctx context.Context) error {
 	return err
 }
 
+const cleanupExperienceChanges = `-- name: CleanupExperienceChanges :exec
+DELETE FROM experiences.changes WHERE created_at<now()-interval '180 days'
+`
+
+func (q *Queries) CleanupExperienceChanges(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, cleanupExperienceChanges)
+	return err
+}
+
 const cleanupExperienceRates = `-- name: CleanupExperienceRates :exec
 DELETE FROM experiences.rate_limits WHERE window_start<now()-interval '2 days'
 `
@@ -230,6 +239,42 @@ func (q *Queries) InsertExperienceAudit(ctx context.Context, arg InsertExperienc
 	return err
 }
 
+const insertExperienceChange = `-- name: InsertExperienceChange :exec
+INSERT INTO experiences.changes(id,experience_id,actor_user_id,version,schedule_changed,place_changed,reconfirmation,previous_starts_at,previous_ends_at,previous_timezone,previous_venue_name)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+`
+
+type InsertExperienceChangeParams struct {
+	ID                pgtype.UUID
+	ExperienceID      pgtype.UUID
+	ActorUserID       pgtype.UUID
+	Version           int64
+	ScheduleChanged   bool
+	PlaceChanged      bool
+	Reconfirmation    bool
+	PreviousStartsAt  pgtype.Timestamptz
+	PreviousEndsAt    pgtype.Timestamptz
+	PreviousTimezone  pgtype.Text
+	PreviousVenueName string
+}
+
+func (q *Queries) InsertExperienceChange(ctx context.Context, arg InsertExperienceChangeParams) error {
+	_, err := q.db.Exec(ctx, insertExperienceChange,
+		arg.ID,
+		arg.ExperienceID,
+		arg.ActorUserID,
+		arg.Version,
+		arg.ScheduleChanged,
+		arg.PlaceChanged,
+		arg.Reconfirmation,
+		arg.PreviousStartsAt,
+		arg.PreviousEndsAt,
+		arg.PreviousTimezone,
+		arg.PreviousVenueName,
+	)
+	return err
+}
+
 const insertExperienceIdempotency = `-- name: InsertExperienceIdempotency :exec
 INSERT INTO experiences.idempotency(creator_user_id,key,request_hash,experience_id,response) VALUES($1,$2,$3,$4,$5)
 `
@@ -273,6 +318,43 @@ func (q *Queries) ListExperienceCategories(ctx context.Context) ([]ListExperienc
 	for rows.Next() {
 		var i ListExperienceCategoriesRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.SortOrder); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExperienceChanges = `-- name: ListExperienceChanges :many
+SELECT id, experience_id, actor_user_id, version, schedule_changed, place_changed, reconfirmation, previous_starts_at, previous_ends_at, previous_timezone, previous_venue_name, created_at FROM experiences.changes WHERE experience_id=$1 ORDER BY version DESC LIMIT 20
+`
+
+func (q *Queries) ListExperienceChanges(ctx context.Context, experienceID pgtype.UUID) ([]ExperiencesChange, error) {
+	rows, err := q.db.Query(ctx, listExperienceChanges, experienceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ExperiencesChange
+	for rows.Next() {
+		var i ExperiencesChange
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExperienceID,
+			&i.ActorUserID,
+			&i.Version,
+			&i.ScheduleChanged,
+			&i.PlaceChanged,
+			&i.Reconfirmation,
+			&i.PreviousStartsAt,
+			&i.PreviousEndsAt,
+			&i.PreviousTimezone,
+			&i.PreviousVenueName,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

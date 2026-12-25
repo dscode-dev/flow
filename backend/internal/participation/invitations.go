@@ -60,7 +60,7 @@ func (s *Service) Invite(ctx context.Context, a *identity.Session, eid, key stri
 			return nil, err
 		}
 		expiry := c.now.Add(time.Duration(hours) * time.Hour)
-		if c.e.EndsAt.Before(expiry) {
+		if c.e.EndsAt != nil && c.e.EndsAt.Before(expiry) {
 			expiry = *c.e.EndsAt
 		}
 		row, err := q.SaveParticipationInvitation(ctx, dbgen.SaveParticipationInvitationParams{ID: newID(), ExperienceID: id(eid), InviteeUserID: uid, SenderUserID: id(a.UserID), State: "PENDING", ExpiresAt: ts(expiry)})

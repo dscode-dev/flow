@@ -26,7 +26,7 @@ func respond(w http.ResponseWriter, out any, err error, r *http.Request) {
 	if err != nil {
 		f := identity.SafeFailure(err)
 		messages := map[string]string{
-			"private_invitation_required": "Experiências privadas exigem convite individual.", "capacity_full": "Não há vagas disponíveis. A solicitação ou convite foi preservado.", "capacity_below_confirmed": "O limite não pode ser menor que as confirmações atuais.", "participation_transition": "Esta ação não está disponível na situação atual.", "version_conflict": "A configuração mudou. Atualize antes de salvar.", "precondition_required": "Informe a versão atual.", "idempotency_conflict": "Esta chave já foi utilizada para outra operação.", "invitation_unavailable": "Não foi possível enviar o convite para esse destinatário.", "invitation_expired": "O convite expirou.", "checkin_unavailable": "Check-in indisponível para esta participação ou horário.", "checkin_code_invalid": "Código inválido para esta experiência.", "checkin_code_expired": "Código expirado. Solicite um novo ao participante.", "checkin_code_used": "Este código já foi utilizado ou revogado.", "not_found": "Recurso indisponível ou sem acesso.", "rate_limited": "Aguarde antes de tentar novamente.", "onboarding_required": "Conclua seu perfil para participar.", "unauthorized": "Autenticação necessária.", "account_restricted": "Conta indisponível.", "invalid_request": "Requisição inválida."}
+			"private_invitation_required": "Experiências privadas exigem convite individual.", "capacity_full": "Não há vagas disponíveis. A solicitação ou convite foi preservado.", "capacity_below_confirmed": "O limite não pode ser menor que as confirmações atuais.", "participation_transition": "Esta ação não está disponível na situação atual.", "version_conflict": "A configuração mudou. Atualize antes de salvar.", "precondition_required": "Informe a versão atual.", "idempotency_conflict": "Esta chave já foi utilizada para outra operação.", "invitation_unavailable": "Não foi possível enviar o convite para esse destinatário.", "invitation_expired": "O convite expirou.", "checkin_unavailable": "Check-in indisponível para esta participação ou horário.", "checkin_code_invalid": "Código inválido para esta experiência.", "checkin_code_expired": "Código expirado. Solicite um novo ao participante.", "checkin_code_used": "Este código já foi utilizado ou revogado.", "party_seats_exceeded": "O convite não tem lugares para todas essas pessoas.", "guest_list_limit": "O limite da lista foi atingido.", "moment_in_use": "Há convites que valem somente para este momento.", "reply_deadline_passed": "O prazo para responder terminou. Fale com quem organiza.", "guest_already_linked": "Este nome já está vinculado a outra conta, ou sua conta já está na lista.", "not_found": "Recurso indisponível ou sem acesso.", "rate_limited": "Aguarde antes de tentar novamente.", "onboarding_required": "Conclua seu perfil para participar.", "unauthorized": "Autenticação necessária.", "account_restricted": "Conta indisponível.", "invalid_request": "Requisição inválida."}
 		message := messages[f.Code]
 		if message == "" {
 			message = "Operação temporariamente indisponível."
@@ -43,12 +43,17 @@ func respond(w http.ResponseWriter, out any, err error, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(out)
 }
 func decode(w http.ResponseWriter, r *http.Request, out any, required ...string) bool {
+	return decodeBody(w, r, out, 4096, map[string]bool{"capacity": true}, required...)
+}
+
+// decodeBody lets each operation declare its size and which properties accept null.
+func decodeBody(w http.ResponseWriter, r *http.Request, out any, limit int64, nullable map[string]bool, required ...string) bool {
 	ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || ct != "application/json" {
 		respond(w, nil, ErrInvalid, r)
 		return false
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		httpapi.Error(w, r, 413, "payload_too_large", "Corpo excede o limite.")
 		return false
@@ -85,7 +90,7 @@ func decode(w http.ResponseWriter, r *http.Request, out any, required ...string)
 			respond(w, nil, ErrInvalid, r)
 			return false
 		}
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) && name != "capacity" {
+		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) && !nullable[name] {
 			respond(w, nil, ErrInvalid, r)
 			return false
 		}
@@ -133,6 +138,7 @@ func query(raw string, fields ...string) (url.Values, int, error) {
 	return q, limit, nil
 }
 func (h *Handler) Register(r chi.Router) {
+	h.registerList(r)
 	r.Group(func(r chi.Router) {
 		r.Use(h.auth.Limited, h.auth.Protected)
 		r.Get("/v1/me/agenda", func(w http.ResponseWriter, r *http.Request) {
