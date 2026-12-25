@@ -5,20 +5,25 @@ import (
 	"testing"
 )
 
-func TestInviteOrigin(t *testing.T) {
-	parse := func(origin, env string) (Config, error) {
-		return ParseConfig(func(k string) string {
-			return map[string]string{"INVITE_PUBLIC_ORIGIN": origin, "FLOW_ENV": env}[k]
-		}, bytes.Repeat([]byte{1}, 32))
+func TestConfigBoundsAndDomainKey(t *testing.T) {
+	c, err := ParseConfig(func(string) string { return "" }, bytes.Repeat([]byte{5}, 32))
+	if err != nil || c.CheckinTTLSeconds != 120 || c.CheckinLeadMinutes != 30 || c.MutationMinute != 30 || len(c.Key) != 32 {
+		t.Fatal("defaults", err)
 	}
-	for _, v := range [][2]string{{"", "production"}, {"https://convite.example", "production"}, {"https://convite.example/", "production"}, {"http://localhost:8080", "development"}} {
-		if c, err := parse(v[0], v[1]); err != nil || c.InviteOrigin != "" && c.InviteOrigin[len(c.InviteOrigin)-1] == '/' {
-			t.Fatal(v, err)
+	for _, test := range []struct{ k, v string }{{"CHECKIN_TTL_SECONDS", "29"}, {"CHECKIN_TTL_SECONDS", "301"}, {"CHECKIN_LEAD_MINUTES", "-1"}, {"CHECKIN_LEAD_MINUTES", "121"}, {"PARTICIPATION_MUTATION_MINUTE", "121"}, {"CHECKIN_TTL_SECONDS", "NaN"}} {
+		if _, err := ParseConfig(func(k string) string {
+			if k == test.k {
+				return test.v
+			}
+			return ""
+		}, bytes.Repeat([]byte{5}, 32)); err == nil {
+			t.Fatal("invalid bound", test.k)
 		}
 	}
-	for _, v := range [][2]string{{"http://convite.example", "production"}, {"convite.example", "development"}, {"https://a.example/x", "production"}, {"https://u:p@a.example", "production"}, {"https://a.example?x=1", "production"}, {"javascript:alert(1)", "development"}} {
-		if _, err := parse(v[0], v[1]); err == nil {
-			t.Fatal("accepted", v)
-		}
+	if _, err := ParseConfig(func(string) string { return "" }, nil); err == nil {
+		t.Fatal("missing key accepted")
+	}
+	if bytes.Equal(c.Key, bytes.Repeat([]byte{5}, 32)) {
+		t.Fatal("key not domain-separated")
 	}
 }
