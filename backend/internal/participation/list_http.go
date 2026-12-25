@@ -172,6 +172,43 @@ func (h *Handler) registerList(r chi.Router) {
 			out, err := h.s.AddNames(r.Context(), identityhttp.Session(r), eid(r), k, in, req(r))
 			respond(w, out, err, r)
 		})
+		r.Get(base+"/door", func(w http.ResponseWriter, r *http.Request) {
+			q, n, err := query(r.URL.RawQuery, "moment_id", "status", "search")
+			if err != nil {
+				respond(w, nil, err, r)
+				return
+			}
+			out, err := h.s.Door(r.Context(), identityhttp.Session(r), eid(r), q.Get("moment_id"), q.Get("status"), q.Get("search"), q.Get("cursor"), n)
+			respond(w, out, err, r)
+		})
+		r.Get(base+"/door/summary", func(w http.ResponseWriter, r *http.Request) {
+			out, err := h.s.DoorSummary(r.Context(), identityhttp.Session(r), eid(r))
+			respond(w, out, err, r)
+		})
+		r.Post(base+"/door/arrivals", func(w http.ResponseWriter, r *http.Request) {
+			k, ok := key(w, r)
+			if !ok {
+				return
+			}
+			var in ArrivalInput
+			if !decodeBody(w, r, &in, listBody, nil) {
+				return
+			}
+			out, err := h.s.Arrive(r.Context(), identityhttp.Session(r), eid(r), k, in, req(r))
+			respond(w, out, err, r)
+		})
+		r.Post(base+"/door/arrivals/undo", func(w http.ResponseWriter, r *http.Request) {
+			k, ok := key(w, r)
+			if !ok {
+				return
+			}
+			var in ArrivalUndo
+			if !decode(w, r, &in) {
+				return
+			}
+			out, err := h.s.UndoArrival(r.Context(), identityhttp.Session(r), eid(r), k, in, req(r))
+			respond(w, out, err, r)
+		})
 		const party = base + "/guest-list/parties/{partyId}"
 		pid := func(r *http.Request) string { return chi.URLParam(r, "partyId") }
 		r.Get(party, func(w http.ResponseWriter, r *http.Request) {

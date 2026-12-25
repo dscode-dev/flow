@@ -10,6 +10,6 @@
     "experience_id": {"type": "string", "format": "uuid"},
     "resource_id": {"type": "string", "format": "uuid"},
     "version": {"type": "integer", "minimum": 1},
-    "state": {"enum": ["INVITED", "ACTIVE", "DECLINED", "REMOVED"]}
+    "state": {"enum": ["INVITED", "ACTIVE", "DECLINED", "REMOVED", "ARRIVED"]}
   }
 }

@@ -92,6 +92,13 @@ class _OrganizerPanelState extends OrganizerState<OrganizerPanel> {
                   ],
                 ),
               ),
+              if (widget.event.status == ExperienceStatus.published)
+                item(
+                  Icons.how_to_reg_outlined,
+                  'Portaria',
+                  'Marque quem chegou',
+                  'door',
+                ),
               item(
                 Icons.people_alt_outlined,
                 'Convidados',

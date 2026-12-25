@@ -188,6 +188,14 @@ class ParticipationStore extends ChangeNotifier {
     }
   }
 
+  /// Shows the answer of a write in place, without reading the page again.
+  void replace(Map<String, dynamic> row) {
+    final index = rows.indexWhere((r) => r['id'] == row['id']);
+    if (index < 0) return;
+    (document!['items'] as List)[index] = row;
+    _notify();
+  }
+
   static bool _lostAccess(Object e) =>
       e is AuthIssue && {401, 403, 404}.contains(e.status);
 

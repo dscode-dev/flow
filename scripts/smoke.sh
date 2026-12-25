@@ -1,5 +1,5 @@
 #!/bin/sh
-# Somente ambiente local vazio: testa as migrações 00013/00012/00011/00010/00009/00008/00007/00006/00005/00004/00003/00002/00001 e Redis.
+# Somente ambiente local vazio: testa as migrações 00014/00013/00012/00011/00010/00009/00008/00007/00006/00005/00004/00003/00002/00001 e Redis.
 set -eu
 cd "$(dirname "$0")/.."
 compose() { docker compose --env-file .env -f infra/compose/compose.yaml "$@"; }
@@ -42,6 +42,13 @@ DO $$ DECLARE n bigint; BEGIN
 END $$;
 SQL
 compose run --rm migrate /app/migrate status
+compose run --rm migrate /app/migrate down
+compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+DO $$ BEGIN
+ IF to_regclass('participation.arrivals') IS NOT NULL THEN RAISE EXCEPTION 'rollback portaria incompleto'; END IF;
+ IF to_regclass('participation.parties') IS NULL OR to_regprocedure('participation.plain(text)') IS NULL THEN RAISE EXCEPTION 'rollback portaria afetou a lista de convidados'; END IF;
+END $$;
+SQL
 compose run --rm migrate /app/migrate down
 compose exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
 DO $$ BEGIN

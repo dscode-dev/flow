@@ -26,6 +26,26 @@ func (q *Queries) AddPartyMoment(ctx context.Context, arg AddPartyMomentParams) 
 	return err
 }
 
+const arriveLinkedGuest = `-- name: ArriveLinkedGuest :exec
+INSERT INTO participation.arrivals(guest_id,party_id,moment_id,arrived_at,recorded_by)
+SELECT g.id,g.party_id,m.id,c.checked_at,c.checked_by FROM participation.checkins c
+JOIN participation.guests g ON g.experience_id=c.experience_id AND g.user_id=c.user_id
+JOIN participation.moments m ON m.experience_id=c.experience_id AND m.main
+JOIN participation.party_moments pm ON pm.party_id=g.party_id AND pm.moment_id=m.id
+WHERE c.experience_id=$1 AND c.user_id=$2 AND c.revoked_at IS NULL ON CONFLICT DO NOTHING
+`
+
+type ArriveLinkedGuestParams struct {
+	ExperienceID pgtype.UUID
+	UserID       pgtype.UUID
+}
+
+// Presence of the account and of its name on the list are the same fact.
+func (q *Queries) ArriveLinkedGuest(ctx context.Context, arg ArriveLinkedGuestParams) error {
+	_, err := q.db.Exec(ctx, arriveLinkedGuest, arg.ExperienceID, arg.UserID)
+	return err
+}
+
 const askReconfirmation = `-- name: AskReconfirmation :exec
 UPDATE participation.replies SET reconfirm=true WHERE answer IN ('GOING','MAYBE')
  AND moment_id=(SELECT m.id FROM participation.moments m WHERE m.experience_id=$1 AND m.main)
@@ -34,6 +54,32 @@ UPDATE participation.replies SET reconfirm=true WHERE answer IN ('GOING','MAYBE'
 func (q *Queries) AskReconfirmation(ctx context.Context, experienceID pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, askReconfirmation, experienceID)
 	return err
+}
+
+const bumpParty = `-- name: BumpParty :one
+UPDATE participation.parties SET version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING id, experience_id, label, group_label, seats, contact_phone, contact_email, respond_by, link_version, last_reply_at, version, created_by, created_at, updated_at
+`
+
+func (q *Queries) BumpParty(ctx context.Context, id pgtype.UUID) (ParticipationParty, error) {
+	row := q.db.QueryRow(ctx, bumpParty, id)
+	var i ParticipationParty
+	err := row.Scan(
+		&i.ID,
+		&i.ExperienceID,
+		&i.Label,
+		&i.GroupLabel,
+		&i.Seats,
+		&i.ContactPhone,
+		&i.ContactEmail,
+		&i.RespondBy,
+		&i.LinkVersion,
+		&i.LastReplyAt,
+		&i.Version,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const canAccessParticipationExperience = `-- name: CanAccessParticipationExperience :one
@@ -149,12 +195,44 @@ func (q *Queries) CountTeam(ctx context.Context, experienceID pgtype.UUID) (int6
 	return count, err
 }
 
+const deleteArrival = `-- name: DeleteArrival :execrows
+DELETE FROM participation.arrivals WHERE guest_id=$1 AND moment_id=$2
+`
+
+type DeleteArrivalParams struct {
+	GuestID  pgtype.UUID
+	MomentID pgtype.UUID
+}
+
+func (q *Queries) DeleteArrival(ctx context.Context, arg DeleteArrivalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteArrival, arg.GuestID, arg.MomentID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteGuest = `-- name: DeleteGuest :exec
 DELETE FROM participation.guests WHERE id=$1
 `
 
 func (q *Queries) DeleteGuest(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteGuest, id)
+	return err
+}
+
+const deleteLinkedArrival = `-- name: DeleteLinkedArrival :exec
+DELETE FROM participation.arrivals a USING participation.guests g,participation.moments m
+WHERE a.guest_id=g.id AND a.moment_id=m.id AND m.main AND m.experience_id=g.experience_id AND g.experience_id=$1 AND g.user_id=$2
+`
+
+type DeleteLinkedArrivalParams struct {
+	ExperienceID pgtype.UUID
+	UserID       pgtype.UUID
+}
+
+func (q *Queries) DeleteLinkedArrival(ctx context.Context, arg DeleteLinkedArrivalParams) error {
+	_, err := q.db.Exec(ctx, deleteLinkedArrival, arg.ExperienceID, arg.UserID)
 	return err
 }
 
@@ -179,6 +257,68 @@ DELETE FROM participation.parties WHERE id=$1
 func (q *Queries) DeleteParty(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, deleteParty, id)
 	return err
+}
+
+const doorAccountTotals = `-- name: DoorAccountTotals :one
+SELECT count(*) AS expected,count(c.id) AS arrived FROM participation.members m
+LEFT JOIN participation.checkins c ON c.experience_id=m.experience_id AND c.user_id=m.user_id AND c.revoked_at IS NULL
+WHERE m.experience_id=$1 AND m.state='CONFIRMED' AND NOT EXISTS(SELECT FROM participation.guests l
+ JOIN participation.party_moments lm ON lm.party_id=l.party_id JOIN participation.moments main ON main.id=lm.moment_id AND main.main
+ WHERE l.experience_id=m.experience_id AND l.user_id=m.user_id)
+`
+
+type DoorAccountTotalsRow struct {
+	Expected int64
+	Arrived  int64
+}
+
+func (q *Queries) DoorAccountTotals(ctx context.Context, experienceID pgtype.UUID) (DoorAccountTotalsRow, error) {
+	row := q.db.QueryRow(ctx, doorAccountTotals, experienceID)
+	var i DoorAccountTotalsRow
+	err := row.Scan(&i.Expected, &i.Arrived)
+	return i, err
+}
+
+const doorTotals = `-- name: DoorTotals :many
+SELECT m.id,count(g.id) AS invited,count(*) FILTER(WHERE r.answer='GOING') AS expected,count(a.guest_id) AS arrived,
+ count(*) FILTER(WHERE r.answer='GOING' AND a.guest_id IS NULL) AS waiting
+FROM participation.moments m LEFT JOIN participation.party_moments pm ON pm.moment_id=m.id LEFT JOIN participation.guests g ON g.party_id=pm.party_id
+LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=m.id LEFT JOIN participation.arrivals a ON a.guest_id=g.id AND a.moment_id=m.id
+WHERE m.experience_id=$1 GROUP BY m.id
+`
+
+type DoorTotalsRow struct {
+	ID       pgtype.UUID
+	Invited  int64
+	Expected int64
+	Arrived  int64
+	Waiting  int64
+}
+
+func (q *Queries) DoorTotals(ctx context.Context, experienceID pgtype.UUID) ([]DoorTotalsRow, error) {
+	rows, err := q.db.Query(ctx, doorTotals, experienceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DoorTotalsRow
+	for rows.Next() {
+		var i DoorTotalsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Invited,
+			&i.Expected,
+			&i.Arrived,
+			&i.Waiting,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findParticipationInvitation = `-- name: FindParticipationInvitation :one
@@ -240,6 +380,29 @@ func (q *Queries) GetCheckinCredential(ctx context.Context, arg GetCheckinCreden
 		&i.CodeHash,
 		&i.ExpiresAt,
 		&i.UsedAt,
+	)
+	return i, err
+}
+
+const getGuest = `-- name: GetGuest :one
+SELECT id, party_id, experience_id, name, age_group, added_by, user_id, version, created_at, updated_at FROM participation.guests WHERE id=$1
+`
+
+// Door (ADR 0016).
+func (q *Queries) GetGuest(ctx context.Context, id pgtype.UUID) (ParticipationGuest, error) {
+	row := q.db.QueryRow(ctx, getGuest, id)
+	var i ParticipationGuest
+	err := row.Scan(
+		&i.ID,
+		&i.PartyID,
+		&i.ExperienceID,
+		&i.Name,
+		&i.AgeGroup,
+		&i.AddedBy,
+		&i.UserID,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -650,6 +813,79 @@ type LinkGuestParams struct {
 func (q *Queries) LinkGuest(ctx context.Context, arg LinkGuestParams) error {
 	_, err := q.db.Exec(ctx, linkGuest, arg.ID, arg.UserID)
 	return err
+}
+
+const listDoor = `-- name: ListDoor :many
+WITH entries AS (
+ SELECT 'PARTY'::text AS kind,p.id,p.label,p.group_label,NULL::text AS handle,
+  GREATEST(p.seats-(SELECT count(*) FROM participation.guests n WHERE n.party_id=p.id),0) AS open_seats,
+  (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',g.id,'name',g.name,'age_group',g.age_group,'linked',g.user_id IS NOT NULL,'answer',r.answer,'arrived_at',a.arrived_at,
+   'blocked',COALESCE((SELECT b.blocked FROM participation.members b WHERE b.experience_id=g.experience_id AND b.user_id=g.user_id),false)) ORDER BY g.id),'[]')
+   FROM participation.guests g LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=pm.moment_id
+   LEFT JOIN participation.arrivals a ON a.guest_id=g.id AND a.moment_id=pm.moment_id WHERE g.party_id=p.id) AS people
+ FROM participation.party_moments pm JOIN participation.parties p ON p.id=pm.party_id
+ WHERE pm.moment_id=$7::uuid AND p.experience_id=$8
+ UNION ALL
+ SELECT 'ACCOUNT',m.user_id,COALESCE(CASE WHEN u.status='active' THEN i.display_name END,'Conta indisponível'),'',CASE WHEN u.status='active' THEN i.handle END,0,
+  jsonb_build_array(jsonb_build_object('id',m.user_id,'name',COALESCE(CASE WHEN u.status='active' THEN i.display_name END,'Conta indisponível'),'age_group','ADULT','linked',true,'answer','GOING',
+   'arrived_at',(SELECT c.checked_at FROM participation.checkins c WHERE c.experience_id=m.experience_id AND c.user_id=m.user_id AND c.revoked_at IS NULL),'blocked',m.blocked))
+ FROM participation.members m JOIN identity.users u ON u.id=m.user_id LEFT JOIN identity.profiles i ON i.user_id=m.user_id
+ WHERE $9::boolean AND m.experience_id=$8 AND m.state='CONFIRMED'
+  AND NOT EXISTS(SELECT FROM participation.guests l JOIN participation.party_moments lm ON lm.party_id=l.party_id AND lm.moment_id=$7
+   WHERE l.experience_id=m.experience_id AND l.user_id=m.user_id)
+), ordered AS (SELECT x.kind, x.id, x.label, x.group_label, x.handle, x.open_seats, x.people,participation.plain(x.label) AS sort_key FROM entries x)
+SELECT jsonb_build_object('id',o.id,'kind',o.kind,'label',o.label,'group_label',o.group_label,'handle',o.handle,'open_seats',o.open_seats,'people',o.people,'sort_key',o.sort_key)::jsonb AS document
+FROM ordered o WHERE ($1::uuid IS NULL OR o.id=$1)
+ AND (o.sort_key,o.id)>($2::text,$3::uuid)
+ AND CASE $4::text WHEN 'WAITING' THEN jsonb_path_exists(o.people,'$[*] ? (@.answer=="GOING" && @.arrived_at==null)')
+  WHEN 'ARRIVED' THEN jsonb_path_exists(o.people,'$[*] ? (@.arrived_at!=null)') ELSE true END
+ AND ($5::text='' OR strpos(o.sort_key,participation.plain($5))>0 OR strpos(COALESCE(o.handle,''),participation.plain($5))>0
+  OR EXISTS(SELECT FROM jsonb_array_elements(o.people) s WHERE strpos(participation.plain(s->>'name'),participation.plain($5))>0))
+ORDER BY o.sort_key,o.id LIMIT $6
+`
+
+type ListDoorParams struct {
+	OnlyID       pgtype.UUID
+	AfterKey     string
+	AfterID      pgtype.UUID
+	StatusFilter string
+	Search       string
+	PageLimit    int32
+	MomentID     pgtype.UUID
+	ExperienceID pgtype.UUID
+	Accounts     bool
+}
+
+// One entry per invitation and one per confirmed account that is not on the list
+// of the main moment. Never contacts.
+func (q *Queries) ListDoor(ctx context.Context, arg ListDoorParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, listDoor,
+		arg.OnlyID,
+		arg.AfterKey,
+		arg.AfterID,
+		arg.StatusFilter,
+		arg.Search,
+		arg.PageLimit,
+		arg.MomentID,
+		arg.ExperienceID,
+		arg.Accounts,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var document []byte
+		if err := rows.Scan(&document); err != nil {
+			return nil, err
+		}
+		items = append(items, document)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listMoments = `-- name: ListMoments :many
@@ -1204,6 +1440,31 @@ func (q *Queries) RotatePartyLink(ctx context.Context, id pgtype.UUID) (Particip
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const saveArrival = `-- name: SaveArrival :execrows
+INSERT INTO participation.arrivals(guest_id,party_id,moment_id,recorded_by) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING
+`
+
+type SaveArrivalParams struct {
+	GuestID    pgtype.UUID
+	PartyID    pgtype.UUID
+	MomentID   pgtype.UUID
+	RecordedBy pgtype.UUID
+}
+
+// The first mark wins: a second one keeps who arrived and when.
+func (q *Queries) SaveArrival(ctx context.Context, arg SaveArrivalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveArrival,
+		arg.GuestID,
+		arg.PartyID,
+		arg.MomentID,
+		arg.RecordedBy,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveCheckinCredential = `-- name: SaveCheckinCredential :exec

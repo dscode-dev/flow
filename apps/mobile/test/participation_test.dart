@@ -394,7 +394,7 @@ void main() {
     },
   );
   testWidgets(
-    'check-in temporário limpa código no background e valida no organizador',
+    'check-in temporário limpa código no background; quem organiza usa a portaria',
     (tester) async {
       final repo = ParticipationFixture()..state = 'CONFIRMED';
       final participantContainer = await mountParticipation(
@@ -421,10 +421,9 @@ void main() {
         owner,
         '/experiences/$experienceId/check-in',
       );
-      await tester.enterText(find.byType(TextField), 'ABCD-EFGH-IJKL-MNOP');
-      await tapVisible(tester, 'Validar presença');
-      expect(find.text('Presença confirmada'), findsOneWidget);
-      expect(find.text('Participante: Rafa'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Gerar meu código'), findsNothing);
+      expect(find.text('Abrir a portaria'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

@@ -17,11 +17,12 @@ import (
 
 type continuation struct {
 	Scope, ID     string
+	Key           string `json:",omitempty"`
 	Time, Expires time.Time
 }
 
 func (s *Service) cursor(raw, scope string) (continuation, error) {
-	c := continuation{scope, "00000000-0000-0000-0000-000000000000", time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC), time.Now().Add(15 * time.Minute)}
+	c := continuation{Scope: scope, ID: "00000000-0000-0000-0000-000000000000", Time: time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC), Expires: time.Now().Add(15 * time.Minute)}
 	if raw == "" {
 		return c, nil
 	}
@@ -71,6 +72,7 @@ func (s *Service) page(rows [][]byte, limit int, c continuation, idField string,
 	if more {
 		last := out.Items[len(out.Items)-1]
 		c.ID = last[idField].(string)
+		c.Key, _ = last["sort_key"].(string)
 		if v, ok := last["sort_time"].(string); ok {
 			var err error
 			c.Time, err = time.Parse(time.RFC3339Nano, v)
@@ -81,9 +83,10 @@ func (s *Service) page(rows [][]byte, limit int, c continuation, idField string,
 		v := s.next(c)
 		out.NextCursor = &v
 	}
-	// sort_time is only a pagination implementation detail, never public state.
+	// Sort fields are only a pagination implementation detail, never public state.
 	for _, v := range out.Items {
 		delete(v, "sort_time")
+		delete(v, "sort_key")
 	}
 	return out, nil
 }

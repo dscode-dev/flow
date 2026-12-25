@@ -109,6 +109,9 @@ func (s *Service) revokePresence(ctx context.Context, q *dbgen.Queries, c state,
 	if err := q.RevokeCheckinCredential(ctx, dbgen.RevokeCheckinCredentialParams{ExperienceID: id(c.e.ID), UserID: id(user)}); err != nil {
 		return err
 	}
+	if err := q.DeleteLinkedArrival(ctx, dbgen.DeleteLinkedArrivalParams{ExperienceID: id(c.e.ID), UserID: id(user)}); err != nil {
+		return err
+	}
 	ci, err := q.RevokeParticipationCheckin(ctx, dbgen.RevokeParticipationCheckinParams{ExperienceID: id(c.e.ID), UserID: id(user), RevokedBy: id(actor)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

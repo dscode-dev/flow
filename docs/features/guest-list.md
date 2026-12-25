@@ -1,6 +1,6 @@
 # Lista de convidados, momentos e equipe
 
-[ADR0015](../decisions/0015-guest-list-moments-team.md) explica o porquê, os papéis e a segurança do link. Implementação em `internal/participation` (`team.go`, `moments.go`, `guests.go`, `guest_link.go`) e `internal/experiences` (data a definir, mudança de agenda). Migrations 00012 e 00013 (busca sem acento). Página do convite em `internal/guestweb`; telas de quem organiza em `apps/mobile/lib/features/organizer`. Sem serviço ou fornecedor novo.
+[ADR0015](../decisions/0015-guest-list-moments-team.md) explica o porquê, os papéis e a segurança do link; [ADR0016](../decisions/0016-door-arrivals.md), a portaria. Implementação em `internal/participation` (`team.go`, `moments.go`, `guests.go`, `guest_link.go`, `door.go`) e `internal/experiences` (data a definir, mudança de agenda). Migrations 00012, 00013 (busca sem acento) e 00014 (chegadas). Página do convite em `internal/guestweb`; telas de quem organiza em `apps/mobile/lib/features/organizer`. Sem serviço ou fornecedor novo.
 
 ## Do convite à resposta
 
@@ -10,7 +10,8 @@
 4. Com o evento publicado, obtém o link do convite e envia por fora do Flow.
 5. O convidado abre e responde sem conta, por pessoa e por momento. Quem não usa o link responde pela equipe.
 6. Se a data ou o local mudar, `/reschedule` registra a mudança e pode pedir nova confirmação.
-7. Quem quiser cria conta e assume o próprio nome; passa a ter agenda, espaço do evento e chat.
+7. No dia, quem recebe marca as entradas na Portaria, pelo nome.
+8. Quem quiser cria conta e assume o próprio nome; passa a ter agenda, espaço do evento e chat.
 
 Um evento que não usa a lista não cria linha nenhuma nela e funciona como antes.
 
@@ -32,6 +33,8 @@ Todas em `/v1`, no-store e com o envelope de erro padrão. Escritas exigem `Idem
 | POST `/guest-list/names` (até 100 nomes, um convite para cada) | Criador, HOST, MANAGER |
 | POST `/guest-list/parties`, PUT `/parties/{partyId}`, POST `/parties/{partyId}/{remove,replies}` | Criador, HOST, MANAGER |
 | GET `/parties/{partyId}/link`, POST `/parties/{partyId}/link/rotate` | Criador, HOST, MANAGER |
+| GET `/experiences/{id}/door`, `/door/summary` | Equipe ativa, sem contatos |
+| POST `/experiences/{id}/door/arrivals`, `/door/arrivals/undo` | Criador, HOST, MANAGER, DOOR |
 | GET `/guest-invite`, POST `/guest-invite/replies` | Quem tem o link, sem conta (`Invite-Token`) |
 | POST `/guest-invite/claim` | Quem tem o link, com conta |
 
@@ -51,6 +54,7 @@ No detalhe do evento, a equipe vê o painel **Organização**; quem não é da e
 | Convite | Enviar pelo WhatsApp, copiar, e-mail, ver como convidado, trocar o link, anotar a resposta de quem ligou |
 | Programação | Momentos com horário e local próprios |
 | Equipe | Chamar por @, mudar papel, tirar, sair |
+| Portaria | Busca sempre à mão, quem entrou e quem falta por momento, marcar um ou a família, quem veio a mais, desfazer, código de quem tem conta |
 | Mudar data ou local | Altera evento publicado e pede nova confirmação |
 
 - O Flow **não envia mensagem sozinho**. O botão abre o WhatsApp com o texto pronto e a pessoa toca em enviar. Sem WhatsApp no aparelho, o convite é copiado.
@@ -59,7 +63,7 @@ No detalhe do evento, a equipe vê o painel **Organização**; quem não é da e
 - Chamados para a equipe aparecem em Agenda → Convites e em Minhas experiências.
 - Sem `INVITE_PUBLIC_ORIGIN`, builds de desenvolvimento usam o endereço da API; em produção o app avisa que falta o endereço, em vez de enviar link quebrado.
 
-Ainda não existe: check-in na porta para quem não tem conta (o papel "Recebe na entrada" só consulta a lista), marca de "convite já enviado", aviso automático de mudança e importação da agenda do telefone.
+Ainda não existe: portaria sem internet, leitura de QR code, marca de "convite já enviado", aviso automático de mudança e importação da agenda do telefone.
 
 ## Regras que costumam gerar dúvida
 
@@ -69,6 +73,16 @@ Ainda não existe: check-in na porta para quem não tem conta (o papel "Recebe n
 - Só GOING no momento principal ocupa lugar do evento. Outros momentos não têm limite próprio.
 - Conta removida pelo organizador não volta pelo link; a equipe pode recolocá-la respondendo por ela. Para retirar o nome da lista, remova-o do convite.
 - Cancelado, o link informa só o cancelamento. Remover convite continua possível depois do evento.
+
+## Portaria
+
+- Aparece no painel Organização depois que o evento é publicado. Abre 3 h antes do início de cada momento e fecha 6 h depois do fim; fora disso mostra o registro, sem marcar.
+- Marcar chegada não muda a resposta nem ocupa vaga. "Faltam chegar" conta só quem confirmou.
+- Vários celulares podem receber ao mesmo tempo: vale a primeira marca e a segunda pessoa é avisada do horário. Os totais se atualizam a cada 30 s; a lista, ao buscar, filtrar ou puxar.
+- "Entraram os N" não inclui quem tinha dito que não vem nem conta bloqueada; esses são tratados um a um.
+- "Veio mais alguém" só aparece enquanto o convite tem lugar livre.
+- Quem confirmou pela própria conta também aparece, mesmo em evento sem lista, e pode entrar pelo nome ou pelo código.
+- **Precisa de internet.** Sem conexão nada é marcado; tentar de novo não duplica.
 
 ## Página do convite
 
@@ -89,12 +103,12 @@ A imagem de prévia é estática; se o desenho da capa mudar, gere outra em 1200
 
 ## Limites
 
-20 momentos, 30 pessoas na equipe, 5.000 convidados por evento, 50 lugares por convite. Escritas pelo link usam `PARTICIPATION_MUTATION_MINUTE` por convite; leituras, o limite por origem do Identity. Medição local com 5.000 convidados em 2 momentos: 6 a 17 ms por consulta no PostgreSQL, sem carga concorrente; não substitui teste de carga.
+20 momentos, 30 pessoas na equipe, 5.000 convidados por evento, 50 lugares por convite. Escritas pelo link usam `PARTICIPATION_MUTATION_MINUTE` por convite; leituras, o limite por origem do Identity. Escritas da portaria têm 4× esse limite, por pessoa da equipe. Medição local com 5.000 convidados: 6 a 17 ms por consulta da lista (2 momentos) e 80 a 125 ms por consulta da portaria no PostgreSQL, sem carga concorrente; não substitui teste de carga.
 
 `make experiences-maintenance` também expurga auditoria da lista e histórico de mudanças após 180 dias.
 
 ## Testes
 
-`internal/experiences/integration/guest_list_test.go`, com PostgreSQL e contrato reais: o casamento de ponta a ponta, o papo na praia, disputa da última vaga entre conta e link, e credencial/entrada inválida. Rodam em `make experiences-test`.
+`internal/experiences/integration/guest_list_test.go`, com PostgreSQL e contrato reais: o casamento de ponta a ponta, o papo na praia, disputa da última vaga entre conta e link, e credencial/entrada inválida. A portaria está em `door_test.go`: família em partes, duas portas ao mesmo tempo, papéis, janela, bloqueio e a mesma presença por código e por nome. Rodam em `make experiences-test`.
 
-No app: `test/organizer_test.dart` (telas, com servidor em memória) e `test/guest_list_contract_test.dart`, que usa os mesmos modelos contra Go, contrato e PostgreSQL reais em `make guest-list-mobile-contract FLUTTER=$PWD/flutterw`.
+No app: `test/organizer_test.dart` e `test/door_test.dart` (telas, com servidor em memória) e `test/guest_list_contract_test.dart`, que usa os mesmos modelos contra Go, contrato e PostgreSQL reais em `make guest-list-mobile-contract FLUTTER=$PWD/flutterw`.

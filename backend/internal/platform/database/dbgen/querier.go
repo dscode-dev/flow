@@ -14,8 +14,11 @@ type Querier interface {
 	ActiveUserSessionIDs(ctx context.Context, userID pgtype.UUID) ([]string, error)
 	AddPartyMoment(ctx context.Context, arg AddPartyMomentParams) error
 	AppendOutbox(ctx context.Context, arg AppendOutboxParams) error
+	// Presence of the account and of its name on the list are the same fact.
+	ArriveLinkedGuest(ctx context.Context, arg ArriveLinkedGuestParams) error
 	AskReconfirmation(ctx context.Context, experienceID pgtype.UUID) error
 	AttemptIdentityChallenge(ctx context.Context, arg AttemptIdentityChallengeParams) error
+	BumpParty(ctx context.Context, id pgtype.UUID) (ParticipationParty, error)
 	CanAccessParticipationExperience(ctx context.Context, arg CanAccessParticipationExperienceParams) (bool, error)
 	ChatChange(ctx context.Context, arg ChatChangeParams) error
 	ChatChanges(ctx context.Context, arg ChatChangesParams) ([]ChatChangesRow, error)
@@ -60,14 +63,18 @@ type Querier interface {
 	CountTeam(ctx context.Context, experienceID pgtype.UUID) (int64, error)
 	CreateIdentityProfile(ctx context.Context, userID pgtype.UUID) error
 	CreateIdentityUser(ctx context.Context, id pgtype.UUID) error
+	DeleteArrival(ctx context.Context, arg DeleteArrivalParams) (int64, error)
 	DeleteExpiredExperienceKey(ctx context.Context, arg DeleteExpiredExperienceKeyParams) error
 	DeleteFlowAsset(ctx context.Context, id pgtype.UUID) error
 	DeleteFlowTombstones(ctx context.Context) error
 	DeleteGuest(ctx context.Context, id pgtype.UUID) error
+	DeleteLinkedArrival(ctx context.Context, arg DeleteLinkedArrivalParams) error
 	DeleteMediaUpload(ctx context.Context, id pgtype.UUID) error
 	DeleteMoment(ctx context.Context, arg DeleteMomentParams) error
 	DeleteParty(ctx context.Context, id pgtype.UUID) error
 	DiscoverExperiences(ctx context.Context, arg DiscoverExperiencesParams) ([][]byte, error)
+	DoorAccountTotals(ctx context.Context, experienceID pgtype.UUID) (DoorAccountTotalsRow, error)
+	DoorTotals(ctx context.Context, experienceID pgtype.UUID) ([]DoorTotalsRow, error)
 	EnabledExperienceCategory(ctx context.Context, id string) (string, error)
 	ExperienceDraftCount(ctx context.Context, creatorUserID pgtype.UUID) (int64, error)
 	ExperienceIdempotency(ctx context.Context, arg ExperienceIdempotencyParams) (ExperienceIdempotencyRow, error)
@@ -91,6 +98,8 @@ type Querier interface {
 	GetExperience(ctx context.Context, id pgtype.UUID) ([]byte, error)
 	GetFlowAsset(ctx context.Context, id pgtype.UUID) (MediaFlowAsset, error)
 	GetFlowPresentation(ctx context.Context, experienceID pgtype.UUID) (ExperiencesFlowPresentation, error)
+	// Door (ADR 0016).
+	GetGuest(ctx context.Context, id pgtype.UUID) (ParticipationGuest, error)
 	GetLinkedGuest(ctx context.Context, arg GetLinkedGuestParams) (ParticipationGuest, error)
 	GetMediaUpload(ctx context.Context, id pgtype.UUID) (MediaUpload, error)
 	GetParticipationCheckin(ctx context.Context, arg GetParticipationCheckinParams) (ParticipationCheckin, error)
@@ -132,6 +141,9 @@ type Querier interface {
 	KeepPartyMoments(ctx context.Context, arg KeepPartyMomentsParams) error
 	LastPhoneChallengeAt(ctx context.Context, subjectRef pgtype.Text) (pgtype.Timestamptz, error)
 	LinkGuest(ctx context.Context, arg LinkGuestParams) error
+	// One entry per invitation and one per confirmed account that is not on the list
+	// of the main moment. Never contacts.
+	ListDoor(ctx context.Context, arg ListDoorParams) ([][]byte, error)
 	ListExperienceCategories(ctx context.Context) ([]ListExperienceCategoriesRow, error)
 	ListExperienceChanges(ctx context.Context, experienceID pgtype.UUID) ([]ExperiencesChange, error)
 	ListFlows(ctx context.Context, arg ListFlowsParams) ([]ListFlowsRow, error)
@@ -193,6 +205,8 @@ type Querier interface {
 	RevokeParticipationCheckin(ctx context.Context, arg RevokeParticipationCheckinParams) (ParticipationCheckin, error)
 	RevokeProviderIdentity(ctx context.Context, arg RevokeProviderIdentityParams) (int64, error)
 	RotatePartyLink(ctx context.Context, id pgtype.UUID) (ParticipationParty, error)
+	// The first mark wins: a second one keeps who arrived and when.
+	SaveArrival(ctx context.Context, arg SaveArrivalParams) (int64, error)
 	SaveCheckinCredential(ctx context.Context, arg SaveCheckinCredentialParams) error
 	SaveExperience(ctx context.Context, arg SaveExperienceParams) error
 	SaveFlowPresentation(ctx context.Context, arg SaveFlowPresentationParams) error

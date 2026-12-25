@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Flow API
-  version: 1.10.0
+  version: 1.11.0
   description: 'Identity por PHONE, GOOGLE e APPLE; Experiences e capas S3 verificadas. Credenciais opacas Flow,
     sem senha. Provedores/storage sem configuração retornam 503; nenhuma homologação externa é presumida.'
 servers:
@@ -2884,6 +2884,155 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PartyInput'
+  /v1/experiences/{experienceId}/door:
+    get:
+      operationId: listDoor
+      summary: 'Portaria: quem é esperado e quem chegou'
+      description: 'Equipe ativa, sem contatos. Uma entrada por convite do momento e, no momento principal, uma por conta confirmada fora da lista. Ordem alfabética. Sem moment_id vale o momento principal.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoorPage'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: moment_id
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - WAITING
+          - ARRIVED
+      - name: search
+        in: query
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 60
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 2048
+  /v1/experiences/{experienceId}/door/summary:
+    get:
+      operationId: getDoorSummary
+      summary: 'Portaria: totais por momento'
+      description: 'Equipe ativa. A marcação abre 3 horas antes do início do momento e fecha 6 horas depois do fim; sem data fica fechada.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoorSummary'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /v1/experiences/{experienceId}/door/arrivals:
+    post:
+      operationId: recordDoorArrivals
+      summary: 'Marca quem chegou'
+      description: 'Criador, HOST, MANAGER ou DOOR, na janela do momento. Pessoas de um convite, acompanhantes nos lugares livres ou uma conta confirmada fora da lista. Não muda resposta nem ocupa vaga; repetir mantém o primeiro horário e devolve a pessoa em already.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoorArrival'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoorArrivalInput'
+  /v1/experiences/{experienceId}/door/arrivals/undo:
+    post:
+      operationId: undoDoorArrival
+      summary: 'Desfaz uma chegada marcada por engano'
+      description: 'Criador, HOST, MANAGER ou DOOR, na mesma janela. Para quem tem conta também revoga a presença no momento principal.'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Operação concluída; Cache-Control no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DoorArrival'
+        default:
+          $ref: '#/components/responses/Error'
+      parameters:
+      - name: experienceId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Uma chave por intenção. Repetir com os mesmos dados devolve o recibo original por 24h.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoorArrivalUndoInput'
   /v1/experiences/{experienceId}/guest-list/names:
     post:
       operationId: createGuestPartiesFromNames
@@ -3639,8 +3788,8 @@ paths:
   /v1/experiences/{experienceId}/check-ins/validate:
     post:
       operationId: validateParticipantCheckin
-      summary: Organizador valida código mostrado pelo participante no local
-      description: Apenas dono da Experience e participação CONFIRMED elegível; valida código/expiração/sessão/conta/janela.
+      summary: Equipe da porta valida código mostrado pelo participante no local
+      description: Criador, HOST, MANAGER ou DOOR; participação CONFIRMED elegível; valida código/expiração/sessão/conta/janela.
         Uso único por credencial e um registro por pessoa/Experience. Retry com a mesma chave retorna recibo; novo
         comando com código consumido retorna409. Sem câmera/GPS.
       security:
@@ -8362,6 +8511,249 @@ components:
         valid_until:
           type: string
           format: date-time
+    DoorPerson:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - age_group
+      - linked
+      - answer
+      - arrived_at
+      - blocked
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        age_group:
+          type: string
+          enum:
+          - ADULT
+          - CHILD
+        linked:
+          type: boolean
+        answer:
+          type: string
+          nullable: true
+        arrived_at:
+          type: string
+          format: date-time
+          nullable: true
+        blocked:
+          type: boolean
+          description: 'A conta desta pessoa foi bloqueada neste evento; a chegada é recusada.'
+    DoorEntry:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - kind
+      - label
+      - group_label
+      - handle
+      - open_seats
+      - people
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Convite em PARTY; conta em ACCOUNT.'
+        kind:
+          type: string
+          enum:
+          - PARTY
+          - ACCOUNT
+        label:
+          type: string
+        group_label:
+          type: string
+        handle:
+          type: string
+          nullable: true
+        open_seats:
+          type: integer
+          minimum: 0
+        people:
+          type: array
+          items:
+            $ref: '#/components/schemas/DoorPerson'
+    DoorPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - next_cursor
+      - as_of
+      - valid_until
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/DoorEntry'
+        next_cursor:
+          type: string
+          nullable: true
+        as_of:
+          type: string
+          format: date-time
+        valid_until:
+          type: string
+          format: date-time
+    DoorArrival:
+      type: object
+      additionalProperties: false
+      required:
+      - entry
+      - already
+      properties:
+        entry:
+          $ref: '#/components/schemas/DoorEntry'
+        already:
+          type: array
+          description: 'Quem já estava marcado antes desta operação.'
+          items:
+            type: string
+            format: uuid
+    DoorMoment:
+      type: object
+      additionalProperties: false
+      required:
+      - moment_id
+      - title
+      - main
+      - starts_at
+      - timezone
+      - open
+      - opens_at
+      - closes_at
+      - invited
+      - expected
+      - arrived
+      - waiting
+      properties:
+        moment_id:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        main:
+          type: boolean
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        timezone:
+          type: string
+          nullable: true
+        open:
+          type: boolean
+        opens_at:
+          type: string
+          format: date-time
+          nullable: true
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+        invited:
+          type: integer
+          minimum: 0
+        expected:
+          type: integer
+          minimum: 0
+        arrived:
+          type: integer
+          minimum: 0
+        waiting:
+          type: integer
+          minimum: 0
+    DoorSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      - can_mark
+      - can_edit
+      - moments
+      - as_of
+      properties:
+        role:
+          type: string
+          enum:
+          - OWNER
+          - HOST
+          - MANAGER
+          - DOOR
+          - VIEWER
+        can_mark:
+          type: boolean
+        can_edit:
+          type: boolean
+        moments:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/DoorMoment'
+        as_of:
+          type: string
+          format: date-time
+    DoorArrivalInput:
+      type: object
+      additionalProperties: false
+      description: 'party_id com guest_ids e/ou companions, ou user_id sozinho.'
+      properties:
+        moment_id:
+          type: string
+          format: uuid
+        party_id:
+          type: string
+          format: uuid
+        guest_ids:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            format: uuid
+        companions:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - name
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 120
+              age_group:
+                type: string
+                enum:
+                - ADULT
+                - CHILD
+        user_id:
+          type: string
+          format: uuid
+    DoorArrivalUndoInput:
+      type: object
+      additionalProperties: false
+      description: 'guest_id ou user_id, nunca os dois.'
+      properties:
+        moment_id:
+          type: string
+          format: uuid
+        guest_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
     GuestListSummary:
       type: object
       additionalProperties: false

@@ -16,6 +16,7 @@ import '../../features/explore/flow_management_page.dart';
 import '../../features/participation/agenda_page.dart';
 import '../../features/participation/participation_management_page.dart';
 import '../../features/participation/checkin_page.dart';
+import '../../features/organizer/door_page.dart';
 import '../../features/organizer/guest_list_page.dart';
 import '../../features/organizer/moments_page.dart';
 import '../../features/organizer/names_page.dart';
@@ -43,7 +44,7 @@ bool isExperiencePath(String path) =>
     path == '/experiences' ||
     path == '/experiences/new' ||
     RegExp(
-      r'^/experiences/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/edit|/flow|/participants|/check-in|/space|/space/new|/team|/moments|/reschedule|/guests(/new|/names|/[0-9a-fA-F-]{36}(/edit)?)?)?$',
+      r'^/experiences/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(/edit|/flow|/participants|/check-in|/space|/space/new|/team|/moments|/door|/reschedule|/guests(/new|/names|/[0-9a-fA-F-]{36}(/edit)?)?)?$',
     ).hasMatch(path);
 
 // Only an explicit local route is retained. Never accept returnTo/absolute URLs.
@@ -204,6 +205,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           s.pathParameters['id']!,
           partyId: s.pathParameters['party']!,
         ),
+      ),
+      GoRoute(
+        path: '/experiences/:id/door',
+        builder: (_, s) => DoorPage(s.pathParameters['id']!),
       ),
       GoRoute(
         path: '/experiences/:id/team',

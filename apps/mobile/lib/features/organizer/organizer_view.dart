@@ -127,6 +127,7 @@ class OrganizerScaffold extends StatelessWidget {
     required this.children,
     this.actions = const [],
     this.fab,
+    this.pinned,
     this.loadingMessage = 'Abrindo…',
   });
   final String title, loadingMessage;
@@ -136,6 +137,9 @@ class OrganizerScaffold extends StatelessWidget {
   final List<Widget> Function(BuildContext context) children;
   final List<Widget> actions;
   final Widget? Function()? fab;
+
+  /// Stays above the list while it scrolls.
+  final Widget Function(BuildContext context)? pinned;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -172,15 +176,31 @@ class OrganizerScaffold extends StatelessWidget {
               : Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 760),
-                    child: RefreshIndicator(
-                      onRefresh: onRefresh,
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 112),
-                        children: children(context),
-                      ),
+                    child: Column(
+                      children: [
+                        if (pinned != null)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                            child: pinned!(context),
+                          ),
+                        Expanded(
+                          child: RefreshIndicator(
+                            onRefresh: onRefresh,
+                            child: ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(
+                                20,
+                                12,
+                                20,
+                                112,
+                              ),
+                              children: children(context),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

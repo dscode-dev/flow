@@ -90,6 +90,7 @@ void main() {
         '/guests/$ceremonyId/edit',
         '/team',
         '/moments',
+        '/door',
         '/reschedule',
       ]) {
         expect(isExperiencePath('$event$path'), true, reason: path);
@@ -487,6 +488,7 @@ void main() {
       '/guests/${p['id']}/edit',
       '/team',
       '/moments',
+      '/door',
       '/reschedule',
       '',
     ]) {

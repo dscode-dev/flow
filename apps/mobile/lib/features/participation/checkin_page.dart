@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'participation_panel.dart';
 import 'participation_repository.dart';
@@ -15,26 +16,15 @@ class CheckinPage extends ConsumerStatefulWidget {
 class _CheckinState extends ConsumerState<CheckinPage>
     with WidgetsBindingObserver {
   late ParticipationStore store;
-  final input = TextEditingController();
-  int? generation;
   String get base => 'v1/experiences/${widget.id}';
   @override
   void initState() {
     super.initState();
     store = ref.read(participationStoreProvider('$base/participation'));
-    generation = store.access.generation;
-    store.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) store.resume();
     });
-  }
-
-  void _changed() {
-    if (generation != store.access.generation) {
-      generation = store.access.generation;
-      input.clear();
-    }
   }
 
   @override
@@ -42,7 +32,6 @@ class _CheckinState extends ConsumerState<CheckinPage>
     if (s == AppLifecycleState.resumed) {
       store.resume();
     } else {
-      input.clear();
       store.pause();
     }
   }
@@ -50,9 +39,7 @@ class _CheckinState extends ConsumerState<CheckinPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    store.removeListener(_changed);
     store.pause();
-    input.dispose();
     super.dispose();
   }
 
@@ -86,13 +73,15 @@ class _CheckinState extends ConsumerState<CheckinPage>
                   children: [
                     Text(
                       owner
-                          ? 'Confira a presença no local'
+                          ? 'Receba quem chegar pela portaria'
                           : 'Mostre seu código ao organizador',
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     const SizedBox(height: 12),
-                    const Text(
-                      'O organizador autenticado confere a pessoa presencialmente e valida seu código temporário. O código sozinho não concede participação.',
+                    Text(
+                      owner
+                          ? 'Lá você marca as entradas pelo nome ou confere o código de quem tem conta.'
+                          : 'Quem está na entrada confere você e valida este código temporário. O código sozinho não concede participação.',
                     ),
                     const SizedBox(height: 16),
                     if (store.loading || store.busy)
@@ -123,41 +112,13 @@ class _CheckinState extends ConsumerState<CheckinPage>
                           liveRegion: true,
                           child: Text('Check-in confirmado'),
                         ),
-                      if (owner && d['checkin_open'] == true) ...[
-                        TextField(
-                          controller: input,
-                          maxLength: 19,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Código do participante',
-                            helperText: '16 caracteres, com ou sem hífens',
-                          ),
-                          enabled: !store.busy,
-                        ),
-                        const SizedBox(height: 12),
+                      if (owner)
                         FilledButton.icon(
-                          onPressed: store.busy
-                              ? null
-                              : () async {
-                                  final code = input.text.trim();
-                                  if (code.isEmpty) return;
-                                  final ok = await store.command(
-                                    'POST',
-                                    '$base/check-ins/validate',
-                                    body: {'code': code},
-                                    keepResult: true,
-                                    reload: false,
-                                  );
-                                  if (ok) input.clear();
-                                },
-                          icon: const Icon(Icons.verified_outlined),
-                          label: const Text('Validar presença'),
-                        ),
-                      ] else if (owner)
-                        const Text(
-                          'A conferência está fora da janela permitida ou a experiência está indisponível.',
+                          onPressed: () => context.pushReplacement(
+                            '/experiences/${widget.id}/door',
+                          ),
+                          icon: const Icon(Icons.how_to_reg_outlined),
+                          label: const Text('Abrir a portaria'),
                         ),
                       if (!owner && actions.contains('checkin_credential'))
                         FilledButton.tonalIcon(
@@ -200,20 +161,6 @@ class _CheckinState extends ConsumerState<CheckinPage>
                       const SizedBox(height: 12),
                       const Text(
                         'Este código expira em poucos minutos. Gerar outro invalida o anterior. Se ele desaparecer, atualize a situação e gere um novo.',
-                      ),
-                    ],
-                    if (result?['checked_at'] != null) ...[
-                      const SizedBox(height: 24),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text('Presença confirmada'),
-                      ),
-                      Text(
-                        'Participante: ${result!['display_name'] ?? result['user_id']}',
-                      ),
-                      TextButton(
-                        onPressed: () => store.load(),
-                        child: const Text('Atualizar situação'),
                       ),
                     ],
                   ],

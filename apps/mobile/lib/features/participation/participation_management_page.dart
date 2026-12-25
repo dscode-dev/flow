@@ -246,7 +246,7 @@ class _ManagementState extends ConsumerState<ParticipationManagementPage>
                                   people.pause();
                                   invites.pause();
                                   await context.push(
-                                    '/experiences/${widget.id}/check-in',
+                                    '/experiences/${widget.id}/door',
                                   );
                                   if (mounted) {
                                     await settings.resume();
@@ -254,7 +254,7 @@ class _ManagementState extends ConsumerState<ParticipationManagementPage>
                                   }
                                 },
                           icon: const Icon(Icons.fact_check_outlined),
-                          label: const Text('Conferir check-in no local'),
+                          label: const Text('Abrir a portaria'),
                         ),
                         const SizedBox(height: 12),
                         Wrap(

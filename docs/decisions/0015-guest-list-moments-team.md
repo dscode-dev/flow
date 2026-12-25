@@ -31,7 +31,8 @@ Lugares menos pessoas nomeadas = acompanhantes que o próprio convite pode infor
 | Criar e editar momentos | sim | sim | não | não | não |
 | Mudar data e local | sim | sim | não | não | não |
 | Gerir equipe | sim | sim, exceto HOST | não | não | não |
-| Publicar, cancelar, arquivar, editar textos/capa, configurar vagas, aprovar solicitações, check-in | sim | não | não | não | não |
+| Marcar chegada na portaria (ADR0016) | sim | sim | sim | sim | não |
+| Publicar, cancelar, arquivar, editar textos/capa, configurar vagas, aprovar solicitações | sim | não | não | não | não |
 
 OWNER é o criador e não ocupa linha. INVITED já permite ler o evento, para a pessoa decidir, mas não a lista. Bloqueio contextual vence qualquer papel e o remove. Um papel não confirma presença nem abre Event Space/Chat, que continuam exigindo CONFIRMED.
 
@@ -69,5 +70,5 @@ Convidado é um terceiro que não abriu conta. Guarda-se nome, faixa ADULT/CHILD
 
 - Nenhum aviso é enviado: o relay da outbox não existe. A equipe envia o link por fora.
 - Limite por origem do Identity (60/min por IP) também vale para o link; muitas pessoas na mesma rede podem atingi-lo.
-- Chegada de convidado sem conta, importação em lote, exportação, perguntas, tarefas e mesas são etapas seguintes.
+- Chegada de convidado sem conta: resolvida no ADR0016. Importação em lote, exportação, perguntas, tarefas e mesas são etapas seguintes.
 - Aplicativo atual não mostra nada disso ainda e não publica PRIVATE sem data.

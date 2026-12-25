@@ -89,7 +89,11 @@ func (s *Service) ValidateCheckin(ctx context.Context, a *identity.Session, eid,
 		return nil, ErrCode
 	}
 	return s.run(ctx, a, eid, key, "checkin.validate", request, code, true, func(ctx context.Context, _ pgx.Tx, q *dbgen.Queries, c state) (any, error) {
-		if !c.owner(a.UserID) {
+		role, err := roleOf(ctx, q, eid, a.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !canWorkDoor(role) {
 			return nil, identity.ErrNotFound
 		}
 		if !s.checkinWindow(c) {
@@ -131,14 +135,11 @@ func (s *Service) ValidateCheckin(ctx context.Context, a *identity.Session, eid,
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
-		ci, err := q.SaveParticipationCheckin(ctx, dbgen.SaveParticipationCheckinParams{ID: newID(), ExperienceID: id(eid), UserID: credential.UserID, CheckedBy: id(a.UserID)})
-		if err != nil {
-			return nil, err
-		}
 		if err = q.ConsumeCheckinCredential(ctx, credential.ID); err != nil {
 			return nil, err
 		}
-		if err = emit(ctx, q, eid, a.UserID, user, "checkin.completed", ci.Version, str(ci.ID), "CHECKED_IN", map[string]any{}); err != nil {
+		ci, err := s.recordPresence(ctx, q, eid, a.UserID, user)
+		if err != nil {
 			return nil, err
 		}
 		return checkin(ctx, q, ci)

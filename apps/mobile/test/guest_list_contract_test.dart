@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flow_mobile/features/experiences/data/experiences_repository.dart';
 import 'package:flow_mobile/features/experiences/domain/experience.dart';
 import 'package:flow_mobile/features/experiences/domain/experience_issue.dart';
+import 'package:flow_mobile/features/organizer/door_model.dart';
 import 'package:flow_mobile/features/organizer/organizer_model.dart';
 import 'package:flow_mobile/features/participation/participation_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +12,7 @@ import 'package:uuid/uuid.dart';
 void main() {
   const origin = String.fromEnvironment('FLOW_GUEST_LIST_CONTRACT_URL');
   test(
-    'Flutter/Dio ↔ Go/OpenAPI/PostgreSQL: lista, equipe, programação e nova data',
+    'Flutter/Dio ↔ Go/OpenAPI/PostgreSQL: lista, equipe, programação, nova data e portaria',
     () async {
       final dio = Dio(
         BaseOptions(
@@ -227,6 +228,89 @@ void main() {
       expect(after.moments.first.reconfirm, 1);
       expect(after.canSend, true);
       expect(Party.fromJson(await owner.request('GET', path)).reconfirm, true);
+
+      // The event is next year: the door shows people and refuses marks.
+      final door = '$base/door';
+      Future<DoorTotals> atDoor(ParticipationRepository who) async =>
+          DoorTotals.of(await who.request('GET', '$door/summary'))!;
+      var receiving = await atDoor(helper);
+      expect((receiving.canMark, receiving.canEdit), (true, true));
+      expect(receiving.moments.map((m) => m.title), ['Cerimônia', 'Festa']);
+      expect(receiving.now.open, false);
+      expect(
+        doorNotice(receiving.now, receiving.asOf),
+        contains('3 horas antes'),
+      );
+      Future<List<DoorEntry>> entries(Map<String, dynamic> query) async => [
+        for (final j
+            in (await helper.request(
+                  'GET',
+                  door,
+                  query: {'limit': 50, ...query},
+                ))['items']
+                as List)
+          DoorEntry.fromJson(j as Map<String, dynamic>),
+      ];
+      final arriving = {
+        'moment_id': program.first.id,
+        'party_id': party.id,
+        'guest_ids': [party.guests.first.id],
+      };
+      await expectLater(
+        send(helper, 'POST', '$door/arrivals', arriving),
+        refused('checkin_unavailable'),
+      );
+      // Moved to today by the owner, it opens.
+      final soon = DateTime.now().toUtc().add(const Duration(hours: 1));
+      e = await events.get(e.id);
+      await owner.request(
+        'POST',
+        '$base/reschedule',
+        body: {
+          'starts_at': soon.toIso8601String(),
+          'ends_at': soon.add(const Duration(hours: 5)).toIso8601String(),
+          'timezone': 'America/Recife',
+          'location': null,
+          'venue_name': 'Igreja da Sé',
+          'address': 'Olinda',
+          'ask_reconfirmation': false,
+        },
+        headers: {'If-Match': e.etag},
+      );
+      receiving = await atDoor(helper);
+      expect(receiving.now.id, program.first.id);
+      expect(doorNotice(receiving.now, receiving.asOf), isNull);
+      final answer = await send(helper, 'POST', '$door/arrivals', {
+        ...arriving,
+        'companions': [
+          {'name': 'Davi', 'age_group': 'CHILD'},
+        ],
+      });
+      expect(answer['already'], isEmpty);
+      final family = DoorEntry.fromJson(
+        answer['entry'] as Map<String, dynamic>,
+      );
+      expect(family.openSeats, 0);
+      expect(family.people.where((p) => p.arrivedAt != null), hasLength(2));
+      expect(family.people.last.child, true);
+      expect(
+        (await send(helper, 'POST', '$door/arrivals', arriving))['already'],
+        [party.guests.first.id],
+      );
+      final arrived = await entries({'status': 'ARRIVED'});
+      expect(arrived.single.label, 'Família Souza');
+      expect(await entries({'search': 'lucia'}), isEmpty); // Only at the feast.
+      expect(
+        (await entries({'search': 'lucia', 'moment_id': feast.id}))
+            .single
+            .label,
+        'Tia Lúcia',
+      );
+      await send(helper, 'POST', '$door/arrivals/undo', {
+        'moment_id': program.first.id,
+        'guest_id': party.guests.first.id,
+      });
+      expect((await atDoor(owner)).moments.first.arrived, 1);
 
       await expectLater(
         send(owner, 'POST', '$base/moments/${feast.id}/remove'),

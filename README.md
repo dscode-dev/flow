@@ -39,7 +39,7 @@ make migrate-down
 make migrate-up
 ```
 
-Probes: liveness200 sem dependências; readiness200 quando PostgreSQL/Redis/RabbitMQ estão disponíveis, 503 durante falha/encerramento. Endpoints reais no OpenAPI; nenhum CRUD Users/admin. `make smoke` é **somente para ambiente de teste vazio**: down/up de todas as migrations (lista de convidados, Chat, Event Space, Social, manutenção Participation, Participation, Flows, índice Radar, índice Home, Experiences/Media, Identity e fundação), com guardas para contas/experiências/mídia/integração existentes; interrompe e restaura Redis. Nunca executar em produção ou com dados a preservar. Rollback não remove PostGIS. S3 indisponível retorna503 nas operações de mídia, sem bloquear experiências sem capa.
+Probes: liveness200 sem dependências; readiness200 quando PostgreSQL/Redis/RabbitMQ estão disponíveis, 503 durante falha/encerramento. Endpoints reais no OpenAPI; nenhum CRUD Users/admin. `make smoke` é **somente para ambiente de teste vazio**: down/up de todas as migrations (portaria, busca e lista de convidados, Chat, Event Space, Social, manutenção Participation, Participation, Flows, índice Radar, índice Home, Experiences/Media, Identity e fundação), com guardas para contas/experiências/mídia/integração existentes; interrompe e restaura Redis. Nunca executar em produção ou com dados a preservar. Rollback não remove PostGIS. S3 indisponível retorna503 nas operações de mídia, sem bloquear experiências sem capa.
 
 Observabilidade opcional: configure `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` em `.env` e execute:
 
@@ -126,4 +126,4 @@ Event Space (PR-08): [matriz, contratos, moderação e operação](docs/features
 
 Chat contextual (PR-09): [contratos, privacidade e operação](docs/features/chat.md), [ADR0014](docs/decisions/0014-chat-persistence-realtime.md). Testes isolados: `make chat-test` e `make chat-mobile-contract`.
 
-Lista de convidados, momentos e equipe: [fluxo, regras e operação](docs/features/guest-list.md), [ADR0015](docs/decisions/0015-guest-list-moments-team.md). Página do convite em `/convite` e telas de organização no app; testes em `make experiences-test` e `make guest-list-mobile-contract`.
+Lista de convidados, momentos e equipe: [fluxo, regras e operação](docs/features/guest-list.md), [ADR0015](docs/decisions/0015-guest-list-moments-team.md) e [ADR0016](docs/decisions/0016-door-arrivals.md) (portaria). Página do convite em `/convite` e telas de organização no app; testes em `make experiences-test` e `make guest-list-mobile-contract`.

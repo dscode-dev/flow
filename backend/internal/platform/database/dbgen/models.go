@@ -430,6 +430,14 @@ type MediaUpload struct {
 	DeletedAt        pgtype.Timestamptz
 }
 
+type ParticipationArrival struct {
+	GuestID    pgtype.UUID
+	PartyID    pgtype.UUID
+	MomentID   pgtype.UUID
+	ArrivedAt  pgtype.Timestamptz
+	RecordedBy pgtype.UUID
+}
+
 type ParticipationAudit struct {
 	ID              pgtype.UUID
 	ExperienceID    pgtype.UUID

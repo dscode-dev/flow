@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"flow.local/backend/internal/experiences"
@@ -140,7 +141,11 @@ func (s *Service) run(ctx context.Context, session *identity.Session, eid, key, 
 		if err != nil {
 			return nil, err
 		}
-		if n > int32(s.config.MutationMinute) {
+		limit := s.config.MutationMinute
+		if strings.HasPrefix(operation, "door.") {
+			limit *= doorRateFactor
+		}
+		if n > int32(limit) {
 			return nil, identity.ErrRate
 		}
 	}

@@ -174,7 +174,10 @@ const teamRoles = {
     'Cuida da lista',
     'Adiciona convidados, envia convites e registra respostas.',
   ),
-  'DOOR': ('Recebe na entrada', 'Consulta nomes e respostas, sem contatos.'),
+  'DOOR': (
+    'Recebe na entrada',
+    'Marca quem chegou. Vê nomes e respostas, sem contatos.',
+  ),
   'VIEWER': ('Só acompanha', 'Vê nomes e respostas, sem mudar nada.'),
 };
 String roleLabel(String? role) => role == 'OWNER'
@@ -191,6 +194,7 @@ String organizerMessage(Object? issue) {
     'guest_list_limit' => 'O limite deste evento foi atingido.',
     'moment_in_use' =>
       'Há convites que valem só para este momento. Mude esses convites antes.',
+    'checkin_unavailable' => 'A portaria não está aberta agora.',
     'capacity_full' =>
       'O evento está lotado. Aumente a capacidade ou libere um lugar.',
     'version_conflict' => 'Alguém mudou isto enquanto você editava. Volte, confira e tente de novo.',

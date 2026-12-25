@@ -221,6 +221,9 @@ UPDATE participation.parties SET label=$3,group_label=$4,seats=$5,contact_phone=
 -- name: TouchParty :one
 UPDATE participation.parties SET version=version+1,updated_at=clock_timestamp(),last_reply_at=clock_timestamp() WHERE id=$1 RETURNING *;
 
+-- name: BumpParty :one
+UPDATE participation.parties SET version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING *;
+
 -- name: RotatePartyLink :one
 UPDATE participation.parties SET link_version=link_version+1,version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING *;
 
@@ -324,3 +327,71 @@ INSERT INTO participation.list_audit(id,experience_id,actor_kind,actor_user_id,r
 
 -- name: CleanupParticipationListAudit :exec
 DELETE FROM participation.list_audit WHERE id IN (SELECT id FROM participation.list_audit WHERE created_at<now()-interval '180 days' ORDER BY created_at,id LIMIT 500);
+
+-- Door (ADR 0016).
+-- name: GetGuest :one
+SELECT * FROM participation.guests WHERE id=$1;
+
+-- The first mark wins: a second one keeps who arrived and when.
+-- name: SaveArrival :execrows
+INSERT INTO participation.arrivals(guest_id,party_id,moment_id,recorded_by) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING;
+
+-- name: DeleteArrival :execrows
+DELETE FROM participation.arrivals WHERE guest_id=$1 AND moment_id=$2;
+
+-- Presence of the account and of its name on the list are the same fact.
+-- name: ArriveLinkedGuest :exec
+INSERT INTO participation.arrivals(guest_id,party_id,moment_id,arrived_at,recorded_by)
+SELECT g.id,g.party_id,m.id,c.checked_at,c.checked_by FROM participation.checkins c
+JOIN participation.guests g ON g.experience_id=c.experience_id AND g.user_id=c.user_id
+JOIN participation.moments m ON m.experience_id=c.experience_id AND m.main
+JOIN participation.party_moments pm ON pm.party_id=g.party_id AND pm.moment_id=m.id
+WHERE c.experience_id=$1 AND c.user_id=$2 AND c.revoked_at IS NULL ON CONFLICT DO NOTHING;
+
+-- name: DeleteLinkedArrival :exec
+DELETE FROM participation.arrivals a USING participation.guests g,participation.moments m
+WHERE a.guest_id=g.id AND a.moment_id=m.id AND m.main AND m.experience_id=g.experience_id AND g.experience_id=$1 AND g.user_id=$2;
+
+-- One entry per invitation and one per confirmed account that is not on the list
+-- of the main moment. Never contacts.
+-- name: ListDoor :many
+WITH entries AS (
+ SELECT 'PARTY'::text AS kind,p.id,p.label,p.group_label,NULL::text AS handle,
+  GREATEST(p.seats-(SELECT count(*) FROM participation.guests n WHERE n.party_id=p.id),0) AS open_seats,
+  (SELECT COALESCE(jsonb_agg(jsonb_build_object('id',g.id,'name',g.name,'age_group',g.age_group,'linked',g.user_id IS NOT NULL,'answer',r.answer,'arrived_at',a.arrived_at,
+   'blocked',COALESCE((SELECT b.blocked FROM participation.members b WHERE b.experience_id=g.experience_id AND b.user_id=g.user_id),false)) ORDER BY g.id),'[]')
+   FROM participation.guests g LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=pm.moment_id
+   LEFT JOIN participation.arrivals a ON a.guest_id=g.id AND a.moment_id=pm.moment_id WHERE g.party_id=p.id) AS people
+ FROM participation.party_moments pm JOIN participation.parties p ON p.id=pm.party_id
+ WHERE pm.moment_id=sqlc.narg(moment_id)::uuid AND p.experience_id=sqlc.arg(experience_id)
+ UNION ALL
+ SELECT 'ACCOUNT',m.user_id,COALESCE(CASE WHEN u.status='active' THEN i.display_name END,'Conta indisponível'),'',CASE WHEN u.status='active' THEN i.handle END,0,
+  jsonb_build_array(jsonb_build_object('id',m.user_id,'name',COALESCE(CASE WHEN u.status='active' THEN i.display_name END,'Conta indisponível'),'age_group','ADULT','linked',true,'answer','GOING',
+   'arrived_at',(SELECT c.checked_at FROM participation.checkins c WHERE c.experience_id=m.experience_id AND c.user_id=m.user_id AND c.revoked_at IS NULL),'blocked',m.blocked))
+ FROM participation.members m JOIN identity.users u ON u.id=m.user_id LEFT JOIN identity.profiles i ON i.user_id=m.user_id
+ WHERE sqlc.arg(accounts)::boolean AND m.experience_id=sqlc.arg(experience_id) AND m.state='CONFIRMED'
+  AND NOT EXISTS(SELECT FROM participation.guests l JOIN participation.party_moments lm ON lm.party_id=l.party_id AND lm.moment_id=sqlc.narg(moment_id)
+   WHERE l.experience_id=m.experience_id AND l.user_id=m.user_id)
+), ordered AS (SELECT x.*,participation.plain(x.label) AS sort_key FROM entries x)
+SELECT jsonb_build_object('id',o.id,'kind',o.kind,'label',o.label,'group_label',o.group_label,'handle',o.handle,'open_seats',o.open_seats,'people',o.people,'sort_key',o.sort_key)::jsonb AS document
+FROM ordered o WHERE (sqlc.narg(only_id)::uuid IS NULL OR o.id=sqlc.narg(only_id))
+ AND (o.sort_key,o.id)>(sqlc.arg(after_key)::text,sqlc.arg(after_id)::uuid)
+ AND CASE sqlc.arg(status_filter)::text WHEN 'WAITING' THEN jsonb_path_exists(o.people,'$[*] ? (@.answer=="GOING" && @.arrived_at==null)')
+  WHEN 'ARRIVED' THEN jsonb_path_exists(o.people,'$[*] ? (@.arrived_at!=null)') ELSE true END
+ AND (sqlc.arg(search)::text='' OR strpos(o.sort_key,participation.plain(sqlc.arg(search)))>0 OR strpos(COALESCE(o.handle,''),participation.plain(sqlc.arg(search)))>0
+  OR EXISTS(SELECT FROM jsonb_array_elements(o.people) s WHERE strpos(participation.plain(s->>'name'),participation.plain(sqlc.arg(search)))>0))
+ORDER BY o.sort_key,o.id LIMIT sqlc.arg(page_limit);
+
+-- name: DoorTotals :many
+SELECT m.id,count(g.id) AS invited,count(*) FILTER(WHERE r.answer='GOING') AS expected,count(a.guest_id) AS arrived,
+ count(*) FILTER(WHERE r.answer='GOING' AND a.guest_id IS NULL) AS waiting
+FROM participation.moments m LEFT JOIN participation.party_moments pm ON pm.moment_id=m.id LEFT JOIN participation.guests g ON g.party_id=pm.party_id
+LEFT JOIN participation.replies r ON r.guest_id=g.id AND r.moment_id=m.id LEFT JOIN participation.arrivals a ON a.guest_id=g.id AND a.moment_id=m.id
+WHERE m.experience_id=$1 GROUP BY m.id;
+
+-- name: DoorAccountTotals :one
+SELECT count(*) AS expected,count(c.id) AS arrived FROM participation.members m
+LEFT JOIN participation.checkins c ON c.experience_id=m.experience_id AND c.user_id=m.user_id AND c.revoked_at IS NULL
+WHERE m.experience_id=$1 AND m.state='CONFIRMED' AND NOT EXISTS(SELECT FROM participation.guests l
+ JOIN participation.party_moments lm ON lm.party_id=l.party_id JOIN participation.moments main ON main.id=lm.moment_id AND main.main
+ WHERE l.experience_id=m.experience_id AND l.user_id=m.user_id);

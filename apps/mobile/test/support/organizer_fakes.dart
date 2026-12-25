@@ -34,6 +34,13 @@ class OrganizerFixture extends FakeExperiencesRepository {
   final team = <Json>[];
   final teams = <Json>[];
 
+  /// Door: arrivals by "person:moment" and confirmed accounts off the list.
+  final arrivals = <String, String>{};
+  final accounts = <Json>[];
+  bool doorOpen = true;
+  String? doorOpens = '2027-05-15T16:00:00Z';
+  Duration delay = Duration.zero;
+
   Json moment(String id, String title, {bool main = false, int position = 0}) =>
       {
         'id': id,
@@ -171,6 +178,7 @@ class OrganizerFixture extends FakeExperiencesRepository {
     });
     if (network) throw const ExperienceIssue('network');
     if (method != 'GET' && refuse != null) throw refuse!;
+    if (method != 'GET' && delay > Duration.zero) await Future.delayed(delay);
     if (path == 'v1/me/teams') return {'items': teams};
     if (path == 'v1/me/agenda') return {'items': <Json>[], 'next_cursor': null};
     const base = 'v1/experiences/$experienceId';
@@ -189,6 +197,14 @@ class OrganizerFixture extends FakeExperiencesRepository {
     if (role.isEmpty) throw const ExperienceIssue('not_found', status: 404);
     if (rest.startsWith('/moments')) return _moments(method, rest, input);
     if (rest == '/reschedule') return {};
+    if (rest.startsWith('/door')) return _door(method, rest, query, input);
+    if (rest == '/check-ins/validate') {
+      arrivals['${accounts.first['id']}:'] = '2027-05-15T19:20:00Z';
+      return {
+        'user_id': accounts.first['id'],
+        'display_name': accounts.first['name'],
+      };
+    }
     if (rest == '/guest-list/summary') return summary();
     if (rest == '/guest-list') {
       final search = (query?['search'] as String? ?? '').toLowerCase();
@@ -247,6 +263,162 @@ class OrganizerFixture extends FakeExperiencesRepository {
         }
         return party;
     }
+  }
+
+  Json entry(Json party, String? moment) => {
+    'id': party['id'],
+    'kind': 'PARTY',
+    'label': party['label'],
+    'group_label': party['group_label'],
+    'handle': null,
+    'open_seats': (party['seats'] as int) - (party['guests'] as List).length,
+    'people': [
+      for (final g in (party['guests'] as List).cast<Json>())
+        {
+          'id': g['id'],
+          'name': g['name'],
+          'age_group': g['age_group'],
+          'linked': g['linked'],
+          'blocked': g['blocked'] == true,
+          'answer': (g['replies'] as List)
+              .where((r) => r['moment_id'] == moment)
+              .firstOrNull?['answer'],
+          'arrived_at': arrivals['${g['id']}:${moment ?? ''}'],
+        },
+    ],
+  };
+  Json accountEntry(Json a) => {
+    'id': a['id'],
+    'kind': 'ACCOUNT',
+    'label': a['name'],
+    'group_label': '',
+    'handle': a['handle'],
+    'open_seats': 0,
+    'people': [
+      {
+        'id': a['id'],
+        'name': a['name'],
+        'age_group': 'ADULT',
+        'linked': true,
+        'blocked': false,
+        'answer': 'GOING',
+        'arrived_at': arrivals['${a['id']}:'],
+      },
+    ],
+  };
+  List<Json> doorEntries(String? moment) => [
+    for (final p in parties)
+      if (moment != null && (p['moment_ids'] as List).contains(moment))
+        entry(p, moment),
+    if (moment == null || moment == ceremonyId)
+      for (final a in accounts) accountEntry(a),
+  ];
+
+  Json _door(String method, String rest, Json? query, Json input) {
+    final first = moments.isEmpty ? null : ceremonyId;
+    if (rest == '/door/summary') {
+      return {
+        'role': role,
+        'can_mark': role != 'VIEWER',
+        'can_edit': {'OWNER', 'HOST', 'MANAGER'}.contains(role),
+        'as_of': '2027-05-15T19:10:00Z',
+        'moments': [
+          for (final m
+              in moments.isEmpty
+                  ? [moment('', 'Encontro', main: true)]
+                  : moments)
+            () {
+              final id = m['id'] == '' ? null : m['id'] as String;
+              final all = [
+                for (final e in doorEntries(id))
+                  ...(e['people'] as List).cast<Json>(),
+              ];
+              final going = all.where((p) => p['answer'] == 'GOING');
+              return {
+                'moment_id': id,
+                'title': m['title'],
+                'main': m['main'],
+                'starts_at': m['starts_at'],
+                'timezone': m['timezone'],
+                'open': doorOpen && m['main'] == true,
+                'opens_at': doorOpens,
+                'closes_at': '2027-05-16T11:00:00Z',
+                'invited': all.length,
+                'expected': going.length,
+                'arrived': all.where((p) => p['arrived_at'] != null).length,
+                'waiting': going.where((p) => p['arrived_at'] == null).length,
+              };
+            }(),
+        ],
+      };
+    }
+    if (method == 'GET') {
+      final moment = query?['moment_id'] as String? ?? first;
+      final search = (query?['search'] as String? ?? '').toLowerCase();
+      final status = query?['status'];
+      return {
+        'items': [
+          for (final e in doorEntries(moment))
+            if ('${e['label']} ${(e['people'] as List).map((p) => p['name']).join(' ')}'
+                    .toLowerCase()
+                    .contains(search) &&
+                (status == null ||
+                    (e['people'] as List).any(
+                      (p) => status == 'ARRIVED'
+                          ? p['arrived_at'] != null
+                          : p['arrived_at'] == null && p['answer'] == 'GOING',
+                    )))
+              e,
+        ],
+        'next_cursor': null,
+      };
+    }
+    final part = input['moment_id'] as String? ?? first;
+    final already = <String>[];
+    void mark(String id, String key) {
+      if (arrivals.containsKey(key)) {
+        already.add(id);
+      } else {
+        arrivals[key] = '2027-05-15T19:12:00Z';
+      }
+    }
+
+    if (rest.endsWith('/undo')) {
+      final id = input['guest_id'] ?? input['user_id'];
+      arrivals.remove('$id:${input['user_id'] == null ? part : ''}');
+      return {
+        'already': already,
+        'entry': doorEntries(part)
+            .firstWhere((e) => (e['people'] as List).any((p) => p['id'] == id)),
+      };
+    }
+    if (input['user_id'] case final String id) {
+      mark(id, '$id:');
+      return {
+        'already': already,
+        'entry': accountEntry(accounts.firstWhere((a) => a['id'] == id)),
+      };
+    }
+    final party = parties.firstWhere((p) => p['id'] == input['party_id']);
+    for (final c in input['companions'] as List? ?? const []) {
+      final id = _id(7000 + _next++);
+      party['guests'] = [
+        ...party['guests'] as List,
+        {
+          'id': id,
+          'name': c['name'],
+          'age_group': c['age_group'],
+          'added_by': 'TEAM',
+          'linked': false,
+          'replies': <Json>[],
+        },
+      ];
+      mark(id, '$id:$part');
+    }
+    for (final id in (input['guest_ids'] as List? ?? const []).cast<String>()) {
+      mark(id, '$id:$part');
+    }
+    return {'entry': entry(party, part), 'already': already};
   }
 
   Json _save(Json? current, Json input) {

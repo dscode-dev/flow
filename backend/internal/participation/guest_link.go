@@ -339,6 +339,9 @@ func (s *Service) Claim(ctx context.Context, a *identity.Session, token, guest, 
 		if m.State == "CONFIRMED" {
 			// Already attending by the account: the list follows it.
 			err = q.ConfirmLinkedGuestReply(ctx, dbgen.ConfirmLinkedGuestReplyParams{ExperienceID: id(c.e.ID), UserID: id(a.UserID)})
+			if err == nil {
+				err = q.ArriveLinkedGuest(ctx, dbgen.ArriveLinkedGuestParams{ExperienceID: id(c.e.ID), UserID: id(a.UserID)})
+			}
 		} else {
 			err = s.syncLinked(ctx, q, c, "GUEST", a.UserID, g)
 		}

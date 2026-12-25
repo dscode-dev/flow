@@ -43,6 +43,8 @@ Mutações, auditoria, outbox e recibo idempotente são atômicos. UUID de inten
 
 ## Check-in escolhido
 
+> Atualização (ADR0016): além do criador, HOST, MANAGER e DOOR validam o código, e a equipe pode marcar a chegada pelo nome, sem código. O restante desta seção continua válido.
+
 Participante confirmado, autenticado e na janela solicita um código aleatório base32 de16 caracteres/80bits. Organizador confere a pessoa no local e digita esse código na tela da própria Experience; resposta identifica pessoa por nome público/handle/ID interno. Sem câmera, GPS, contatos ou novo fornecedor. O organizador é responsável pela conferência presencial: código compartilhado remotamente não é prova criptográfica de localização ou de identidade civil.
 
 HMAC com separação de domínio no banco, vinculado a Experience/usuário/sessão emissora. TTL default120s/configurável30..300s; janela default30min antes do início até fim, antecedência0..120min. Emitir outro invalida o anterior; não há retry automático de emissão após timeout. Cada validação reavalia criador, sessão emissora, conta, CONFIRMED, bloqueio, lifecycle, moderação, horário, hash/validade/consumo. Lock da Experience serializa validação com cancelamento/remoção. Código usado com nova intenção retorna409; a mesma chave de validação retorna o recibo original.

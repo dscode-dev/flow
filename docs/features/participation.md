@@ -18,7 +18,7 @@ Todas autenticadas, `/v1`, resposta no-store e erro padrão `{error:{code,messag
 | POST `/invitations/{id}/{accept,decline,revoke}` | Destinatário aceita/recusa; criador revoga PENDING; lotação mantém pendência |
 | GET `/me/agenda` | section=upcoming/interests/pending/invitations/history; UTC/início/id, fuso IANA mantido |
 | POST `/experiences/{id}/check-in-credential` | Participante CONFIRMED na janela; código efêmero, nova emissão invalida anterior |
-| POST `/experiences/{id}/check-ins/validate` | Organizador confere pessoa/código; confirmação de presença separada |
+| POST `/experiences/{id}/check-ins/validate` | Criador, HOST, MANAGER ou DOOR confere pessoa/código; confirmação de presença separada |
 | POST `/experiences/{id}/check-ins/{userId}/revoke` | Organizador revoga presença/credencial; mantém auditoria |
 
 Contrato completo: [OpenAPI1.5.0](../../contracts/openapi/flow.yaml). Coleções limitadas a20 por padrão/50 máximo, cursor HMAC vinculado à conta/recurso/seção/filtros/limite por15min; alterações podem mudar a ordem entre consultas, então atualizar após ação/resume e deduplicar IDs. Configuração stale retorna412; lotação/capacidade/estado/replay409, código inválido422, acesso negado404 uniforme, limite429/Retry-After60. Em PRIVATE, convite expirado/revogado pode resultar404 porque não concede mais acesso ao objeto. Não contornar isso pela listagem de agenda.
@@ -31,7 +31,7 @@ Agenda consulta o agregado atual, sem copiar horário/local: alterações/cancel
 
 ## Flutter e navegação
 
-Home → Minha Agenda (`/agenda`); detalhes existentes recebem “Sua participação”, somente ações retornadas pelo backend. Gerenciar participantes (`/experiences/:id/participants`) é contextual ao criador: modalidade/capacidade, filtros de solicitações/confirmados/removidos, aprovação/recusa/remoção/bloqueio e convite. Formulário de Experience não foi reconstruído. `/experiences/:id/check-in` mostra código próprio ou conferência do organizador conforme autorização atual.
+Home → Minha Agenda (`/agenda`); detalhes existentes recebem “Sua participação”, somente ações retornadas pelo backend. Gerenciar participantes (`/experiences/:id/participants`) é contextual ao criador: modalidade/capacidade, filtros de solicitações/confirmados/removidos, aprovação/recusa/remoção/bloqueio e convite. Formulário de Experience não foi reconstruído. `/experiences/:id/check-in` mostra o código próprio; quem organiza recebe em `/experiences/:id/door` ([Portaria](guest-list.md#portaria)).
 
 Repositório compartilha Dio/Identity/cancelamento, sem login paralelo. Stores por rota descartam resposta antiga/conta anterior, deduplicam páginas, respeitam Retry-After central e preservam a chave de intenção após timeout. Sem otimismos de confirmação/vaga; conflitos exigem leitura atual. Lifecycle/background/saída/troca de conta limpam dados e códigos transitórios. Detalhe privado de convidado também expira em até60s e revalida após ação/resume; operações próprias que retiram acesso atualizam o detalhe imediatamente. A validade é calculada por intervalo recebido do servidor, sem confiar no relógio civil do aparelho.
 
