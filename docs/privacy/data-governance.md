@@ -237,4 +237,4 @@ Primeiro tratamento de dados de pessoas **sem conta**, informados por terceiros.
 | Auditoria da lista | 180 dias | IDs, versão e estado; sem nome, contato ou conteúdo da resposta |
 | Recibos de idempotência | 24h | **Podem conter nomes e contato do convite**; removê-lo não apaga recibos já gravados antes desse prazo. Tratar como dado restrito |
 
-Pendências de Produto/Privacidade antes de produção: base legal e aviso ao convidado na página do convite; prazo para apagar a lista após o evento; canal para o próprio convidado pedir exclusão; regra para dados de crianças informados por responsáveis.
+Pendências de Produto/Privacidade antes de produção: base legal e texto definitivo do aviso na página do convite (hoje ela informa quem vê nomes e respostas e que o link permite responder); prazo para apagar a lista após o evento; canal para o próprio convidado pedir exclusão; regra para dados de crianças informados por responsáveis.

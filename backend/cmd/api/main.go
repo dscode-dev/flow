@@ -6,6 +6,7 @@ import (
 	"flow.local/backend/internal/chat"
 	"flow.local/backend/internal/eventspace"
 	"flow.local/backend/internal/experiences"
+	"flow.local/backend/internal/guestweb"
 	"flow.local/backend/internal/identity"
 	identityhttp "flow.local/backend/internal/identity/transport"
 	"flow.local/backend/internal/media"
@@ -88,7 +89,7 @@ func run(log *slog.Logger) error {
 	}
 	chatHandler := chat.NewHandler(chat.New(deps.Postgres, chatConfig), identityHandler)
 	defer chatHandler.Shutdown()
-	server := &http.Server{Addr: c.Address, Handler: httpapi.New(log, deps, c.MaxBodyBytes, c.DependencyTimeout, draining.Load, identityHandler.Register, experiencesHandler.Register, participationHandler.Register, socialHandler.Register, spaceHandler.Register, chatHandler.Register), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024}
+	server := &http.Server{Addr: c.Address, Handler: httpapi.New(log, deps, c.MaxBodyBytes, c.DependencyTimeout, draining.Load, identityHandler.Register, experiencesHandler.Register, participationHandler.Register, guestweb.New(participationConfig.InviteOrigin).Register, socialHandler.Register, spaceHandler.Register, chatHandler.Register), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 * 1024}
 	done := make(chan error, 1)
 	go func() {
 		log.Info("api starting", "address", c.Address, "environment", c.Environment)

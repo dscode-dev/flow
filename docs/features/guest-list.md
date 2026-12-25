@@ -1,6 +1,6 @@
 # Lista de convidados, momentos e equipe
 
-[ADR0015](../decisions/0015-guest-list-moments-team.md) explica o porquê, os papéis e a segurança do link. Implementação em `internal/participation` (`team.go`, `moments.go`, `guests.go`, `guest_link.go`) e `internal/experiences` (data a definir, mudança de agenda). Migration 00012. Sem serviço, fornecedor ou variável de ambiente novos. Telas Flutter e página web do convite ainda não existem.
+[ADR0015](../decisions/0015-guest-list-moments-team.md) explica o porquê, os papéis e a segurança do link. Implementação em `internal/participation` (`team.go`, `moments.go`, `guests.go`, `guest_link.go`) e `internal/experiences` (data a definir, mudança de agenda). Migration 00012. Página do convite em `internal/guestweb`. Sem serviço ou fornecedor novo. Telas Flutter ainda não existem.
 
 ## Do convite à resposta
 
@@ -42,6 +42,23 @@ Todas em `/v1`, no-store e com o envelope de erro padrão. Escritas exigem `Idem
 - Só GOING no momento principal ocupa lugar do evento. Outros momentos não têm limite próprio.
 - Conta removida pelo organizador não volta pelo link; a equipe pode recolocá-la respondendo por ela. Para retirar o nome da lista, remova-o do convite.
 - Cancelado, o link informa só o cancelamento. Remover convite continua possível depois do evento.
+
+## Página do convite
+
+`GET /convite`, aberta por `https://endereço/convite#credencial`. Arquivos em `backend/internal/guestweb/static`, embutidos no binário da API; HTML, CSS e JavaScript puros.
+
+- Responde por pessoa e por momento, inclui acompanhante, altera depois, confirma de novo quando a data muda, abre o mapa e salva na agenda (`.ics`).
+- Se a conexão cair no envio, as escolhas ficam na tela e o novo envio usa a mesma chave: nada é gravado duas vezes.
+- Horários no fuso do evento; quem está em outro fuso vê essa indicação.
+- Tem telas próprias para link trocado, prazo encerrado, evento lotado e cancelado.
+- CSP permite só a própria origem. Sem cookies, medição ou armazenamento local. `noindex` e `no-referrer`.
+- O mapa abre o Google Maps só quando a pessoa toca nele.
+
+`INVITE_PUBLIC_ORIGIN` define o endereço público (HTTPS obrigatório em produção). Com ele, `/link` devolve também `url` pronta para enviar, e a prévia do link ganha imagem. Vazio, `url` é null.
+
+Antes de produção: atrás de proxy ou balanceador, o limite por origem do Identity (`AUTH_ORIGIN_MINUTE`, 60/min) enxerga **um único IP para todos os convidados**, pois a API usa o endereço da conexão. É preciso tratar o endereço real do cliente com proxy confiável antes de enviar convites em volume.
+
+A imagem de prévia é estática; se o desenho da capa mudar, gere outra em 1200×630.
 
 ## Limites
 

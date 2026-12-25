@@ -1,6 +1,6 @@
 # ADR 0015 — Lista de convidados, momentos e equipe
 
-Status: backend implementado; telas Flutter e página web do convite pendentes. Data: 25/12/2026. Complementa ADR0009 e ADR0011, que continuam válidos para quem participa com a própria conta.
+Status: backend e página web do convite implementados; telas Flutter pendentes. Data: 25/12/2026. Complementa ADR0009 e ADR0011, que continuam válidos para quem participa com a própria conta.
 
 ## Problema
 
@@ -37,7 +37,9 @@ OWNER é o criador e não ocupa linha. INVITED já permite ler o evento, para a 
 
 ## Link do convite
 
-O convidado responde sem conta. O link leva uma credencial do convite, enviada pelo cliente no cabeçalho `Invite-Token`, nunca em caminho ou query, para não cair em logs, histórico ou Referer. A página web deve recebê-la no fragmento (`#`) da URL.
+O convidado responde sem conta. O link leva uma credencial do convite, enviada pelo cliente no cabeçalho `Invite-Token`, nunca em caminho ou query, para não cair em logs, histórico ou Referer. A página web a recebe no fragmento (`#`) da URL, que o navegador não envia ao servidor.
+
+A página é servida pela própria API em `/convite` (`internal/guestweb`): mesma origem, portanto sem CORS nem serviço novo, e sem framework, fonte, script ou medição de terceiros. A prévia do link no WhatsApp é genérica de propósito: o servidor não sabe de qual convite se trata.
 
 A credencial é derivada: ID do convite + HMAC-SHA256 com separação de domínio sobre ID e `link_version`. Nada secreto é gravado. Por ser derivada, copiar o link outra vez devolve o mesmo, sem invalidar o que já foi enviado no WhatsApp; trocar o link incrementa `link_version` e invalida os anteriores. Consequência: rotacionar `IDENTITY_HMAC_KEY` invalida todos os links, o que exige reenvio.
 

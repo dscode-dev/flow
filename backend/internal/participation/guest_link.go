@@ -56,7 +56,13 @@ func (s *Service) Link(ctx context.Context, a *identity.Session, eid, pid string
 		if !c.open() {
 			return nil, ErrState
 		}
-		return map[string]any{"party_id": pid, "token": s.linkToken(p.ID, p.LinkVersion)}, nil
+		token := s.linkToken(p.ID, p.LinkVersion)
+		var address *string // Null until the public origin is configured.
+		if s.config.InviteOrigin != "" {
+			v := s.config.InviteOrigin + "/convite#" + token
+			address = &v
+		}
+		return map[string]any{"party_id": pid, "token": token, "url": address}, nil
 	})
 }
 

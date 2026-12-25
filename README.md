@@ -126,4 +126,4 @@ Event Space (PR-08): [matriz, contratos, moderação e operação](docs/features
 
 Chat contextual (PR-09): [contratos, privacidade e operação](docs/features/chat.md), [ADR0014](docs/decisions/0014-chat-persistence-realtime.md). Testes isolados: `make chat-test` e `make chat-mobile-contract`.
 
-Lista de convidados, momentos e equipe: [fluxo, regras e operação](docs/features/guest-list.md), [ADR0015](docs/decisions/0015-guest-list-moments-team.md). Somente servidor por enquanto; testes em `make experiences-test`.
+Lista de convidados, momentos e equipe: [fluxo, regras e operação](docs/features/guest-list.md), [ADR0015](docs/decisions/0015-guest-list-moments-team.md). Página do convite em `/convite`; app ainda sem telas; testes em `make experiences-test`.

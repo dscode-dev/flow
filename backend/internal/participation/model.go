@@ -6,7 +6,9 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"flow.local/backend/internal/identity"
@@ -36,6 +38,7 @@ var (
 
 type Config struct {
 	Key                                                   []byte
+	InviteOrigin                                          string // Public origin of the invitation page; empty when not configured.
 	CheckinTTLSeconds, CheckinLeadMinutes, MutationMinute int
 }
 
@@ -62,6 +65,13 @@ func ParseConfig(get func(string) string, key []byte) (Config, error) {
 			return c, fmt.Errorf("%s inválido", p.k)
 		}
 		*p.dst = n
+	}
+	if raw := strings.TrimSuffix(get("INVITE_PUBLIC_ORIGIN"), "/"); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Scheme != "https" && (u.Scheme != "http" || get("FLOW_ENV") == "production") {
+			return c, fmt.Errorf("INVITE_PUBLIC_ORIGIN inválido")
+		}
+		c.InviteOrigin = raw
 	}
 	if len(key) != 32 {
 		return c, fmt.Errorf("chave Participation inválida")

@@ -8569,6 +8569,7 @@ components:
       required:
       - party_id
       - token
+      - url
       properties:
         party_id:
           type: string
@@ -8576,6 +8577,10 @@ components:
         token:
           type: string
           pattern: '^fi_[A-Za-z0-9_-]{64}$'
+        url:
+          type: string
+          nullable: true
+          description: Endereço completo para enviar. Null enquanto INVITE_PUBLIC_ORIGIN não estiver configurado.
       description: 'Credencial ao portador. Não registrar em log; em página web, usar no fragmento da URL.'
     ListRemoval:
       type: object
